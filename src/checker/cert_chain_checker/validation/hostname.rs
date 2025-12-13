@@ -16,10 +16,10 @@ fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
     // 1. SAN entries take precedence
     if let Some(san) = cert.subject_alt_names() {
         for entry in san {
-            if let Some(dns) = entry.dnsname() {
-                if dns_name_matches(dns, &hostname) {
-                    return true;
-                }
+            if let Some(dns) = entry.dnsname()
+                && dns_name_matches(dns, &hostname)
+            {
+                return true;
             }
         }
     }
@@ -29,12 +29,10 @@ fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
         .subject_name()
         .entries_by_nid(openssl::nid::Nid::COMMONNAME)
         .next()
+        && let Ok(cn_utf8) = cn.data().as_utf8()
+        && dns_name_matches(cn_utf8.to_string().as_str(), &hostname)
     {
-        if let Ok(cn_utf8) = cn.data().as_utf8() {
-            if dns_name_matches(cn_utf8.to_string().as_str(), &hostname) {
-                return true;
-            }
-        }
+        return true;
     }
 
     false

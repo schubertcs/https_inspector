@@ -13,7 +13,7 @@ pub fn format_cert_chain(certs: &[X509], verbose: bool) -> String {
         let nb = cert.not_before().to_string();
         let na = cert.not_after().to_string();
 
-        out.push_str(format!("\n {}: ", i.to_string()).as_str());
+        out.push_str(format!("\n {}: ", i).as_str());
         if !verbose {
             out.push_str(format!("{} ← {} ({} → {})", subject, issuer, nb, na).as_str());
         } else {

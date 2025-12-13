@@ -28,7 +28,7 @@ impl CheckResult {
     }
 
     pub fn fail_with_message(mut self, message: &str) -> Self {
-        self.errors.push(format!("{}", message));
+        self.errors.push(message.to_string());
         self
     }
 

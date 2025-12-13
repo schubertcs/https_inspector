@@ -71,7 +71,7 @@ fn main() -> anyhow::Result<()> {
 // If user passed "example.org" we build https://example.org/
 fn normalize_url(target: &str) -> anyhow::Result<Url> {
     let url = if target.starts_with("http://") || target.starts_with("https://") {
-        Url::parse(&target)?
+        Url::parse(target)?
     } else {
         Url::parse(&format!("https://{}", target))?
     };
