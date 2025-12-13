@@ -1,0 +1,11 @@
+[package]
+name = "https_inspector"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.100"
+clap = { version = "4.5.52", features = ["derive"] }
+openssl = "0.10.75"
+reqwest = {  version = "0.12.24", features = ["blocking"]}
+url = "2.5.7"

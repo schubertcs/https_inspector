@@ -1,0 +1,56 @@
+use crate::types::check_result::CheckResult;
+use crate::types::checker::{CheckContext, Checker};
+use reqwest::blocking::Client;
+use std::time::Duration;
+
+pub struct ConnectionChecker {
+    config: ConnectionConfig,
+}
+
+pub struct ConnectionConfig {
+    timeout: Duration,
+}
+
+impl ConnectionConfig {
+    pub fn new(timeout: Duration) -> Self {
+        Self { timeout }
+    }
+}
+
+impl ConnectionChecker {
+    pub fn new(config: ConnectionConfig) -> Self {
+        Self { config }
+    }
+}
+
+impl Checker for ConnectionChecker {
+    fn check(&self, ctx: &CheckContext) -> CheckResult {
+        let mut out = CheckResult::new("Basic Connection");
+
+        let http_client = match Client::builder()
+            .timeout(self.config.timeout)
+            .danger_accept_invalid_certs(true)
+            .build()
+        {
+            Ok(client) => client,
+            Err(e) => return out.fail_with_error("Failed to build HTTP client: ", e),
+        };
+
+        let response = match http_client.get(ctx.url.as_str()).send() {
+            Ok(response) => {
+                out.add_note("TLS Handshake was successful");
+                response
+            }
+            Err(e) => return out.fail_with_error("HTTPS/TLS connection failed: ", e),
+        };
+
+        let status_code = response.status();
+        if status_code.is_success() {
+            out.add_note(format!("HTTP status code: {status_code}"));
+        } else {
+            out.add_error(format!("Unexpected HTTP status code: {status_code}"));
+        }
+
+        out
+    }
+}
