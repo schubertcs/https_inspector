@@ -79,7 +79,7 @@ fn dns_name_matches(pattern: &str, hostname: &str) -> bool {
 
         // The hostname must have exactly one more label than the pattern
         // e.g., `*.example.com` (2 labels) should match `www.example.com` (3 labels)
-        let prefix = &hostname[..hostname.len() - rest.len() -1];
+        let prefix = &hostname[..hostname.len() - rest.len() - 1];
 
         // The wildcard replaces exactly one label (no dots in the substituted part)
         return !prefix.contains('.');
@@ -170,7 +170,10 @@ mod tests {
         let mut result = CheckResult::new("test");
         check_leaf_matches_hostname(&cert, "www.example.com", &mut result);
 
-        assert!(result.errors.is_empty(), "wildcard cert should match subdomain");
+        assert!(
+            result.errors.is_empty(),
+            "wildcard cert should match subdomain"
+        );
     }
 
     #[test]

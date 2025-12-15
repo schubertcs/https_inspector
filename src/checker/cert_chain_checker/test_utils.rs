@@ -14,7 +14,6 @@ pub fn make_cert_with_validity(not_before: &Asn1Time, not_after: &Asn1Time) -> X
     make_cert("test.com", not_before, not_after)
 }
 
-
 fn make_cert(cn: &str, not_before: &Asn1Time, not_after: &Asn1Time) -> X509 {
     use openssl::{
         hash::MessageDigest,

@@ -19,7 +19,15 @@ pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Res
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
 
-    let ssl_stream = connector.connect(host, stream)?;
+    let ssl_stream = match connector.connect(host, stream) {
+        Ok(stream) => stream,
+        Err(e) => {
+            // If handshake fails due to unsupported protocol, this is handled by ProtocolVersionChecker
+            // Certificate chain extraction cannot proceed in this case
+            return Err(e).context("Unable to establish TLS connection to fetch certificate chain");
+        }
+    };
+
     let ssl_ref = ssl_stream.ssl();
 
     // peer_certificate might be present

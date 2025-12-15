@@ -4,6 +4,7 @@ mod types;
 use crate::checker::cert_chain_checker::checker::CertChainChecker;
 use crate::checker::cert_chain_checker::config::CertChainConfig;
 use crate::checker::connectivity_checker::{ConnectionChecker, ConnectionConfig};
+use crate::checker::protocol_version_checker::{ProtocolVersionChecker, ProtocolVersionConfig};
 use crate::types::checker::{CheckContext, Checker};
 use clap::Parser;
 use std::time::Duration;
@@ -28,15 +29,17 @@ struct Args {
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
 
+    let timeout = Duration::from_secs(args.timeout);
+
     let checkers: Vec<Box<dyn Checker>> = vec![
-        Box::new(ConnectionChecker::new(ConnectionConfig::new(
-            Duration::from_secs(args.timeout),
+        Box::new(ConnectionChecker::new(ConnectionConfig::new(timeout))),
+        Box::new(ProtocolVersionChecker::new(ProtocolVersionConfig::new(
+            timeout,
         ))),
         Box::new(CertChainChecker::new(CertChainConfig::new(
-            Duration::from_secs(args.timeout),
+            timeout,
             args.verbose,
         ))),
-        //Box::new(CookieChecker::new(CookieConfig { min_security_level: args.cookie_security })),
     ];
 
     let ctx = CheckContext {
