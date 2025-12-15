@@ -1,8 +1,7 @@
 use openssl::x509::{X509, X509NameRef};
 
-/// formatted short + verbose certificate chain overview
+/// formatted short and verbose certificate chain overview
 pub fn format_cert_chain(certs: &[X509], verbose: bool) -> String {
-    // TODO: use out parameter
     let mut out = String::new();
     out.push_str("Extracted the following Certificate Chain:");
 

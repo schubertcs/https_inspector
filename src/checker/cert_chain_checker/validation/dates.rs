@@ -41,7 +41,9 @@ fn check_cert_dates_with_offset(
             success = false;
             add(
                 format!(
-                    "[{i:?}] Certificate not valid {label} (not_before = {})",
+                    "[{}] Certificate not valid {} (not_before = {})",
+                    i,
+                    label,
                     cert.not_before()
                 ),
                 out,
@@ -52,7 +54,9 @@ fn check_cert_dates_with_offset(
             success = false;
             add(
                 format!(
-                    "[{i:?}] Certificate expired {label} (not_after = {})",
+                    "[{}] Certificate expired {} (not_after = {})",
+                    i,
+                    label,
                     cert.not_after()
                 ),
                 out,

@@ -14,7 +14,7 @@ pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Res
     let socket_addr = &addr
         .to_socket_addrs()?
         .next()
-        .context("could not resolve socket address")?;
+        .context(format!("could not resolve socket address: {addr}"))?;
     let stream = TcpStream::connect_timeout(socket_addr, timeout)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;

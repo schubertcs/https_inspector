@@ -38,24 +38,63 @@ fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
     false
 }
 
+/// Performs RFC 6125-compliant DNS name matching for certificates.
+///
+/// Rules:
+/// - Both pattern and hostname are case-insensitive
+/// - Wildcard `*` matches exactly one DNS label (not multiple levels)
+/// - Wildcard cannot match empty labels or appear in other positions
+/// - Example: `*.example.com` matches `www.example.com` but NOT `a.b.example.com`
 fn dns_name_matches(pattern: &str, hostname: &str) -> bool {
     let pattern = pattern.to_lowercase();
+    let hostname = hostname.to_lowercase();
 
-    // wildcard form: *.example.com
-    if let Some(rest) = pattern.strip_prefix("*.") {
-        return hostname.ends_with(rest);
+    // Exact match
+    if pattern == hostname {
+        return true;
     }
 
-    pattern == hostname
+    // Wildcard matching: `*.example.com` format
+    if let Some(rest) = pattern.strip_prefix("*.") {
+        // Wildcard cannot be at the end
+        if rest.is_empty() {
+            return false;
+        }
+
+        // Wildcard cannot be followed by another wildcard
+        if rest.starts_with('*') {
+            return false;
+        }
+
+        // The suffix must match
+        if !hostname.ends_with(rest) {
+            return false;
+        }
+
+        // The hostname must be longer than the suffix by at least 2 characters
+        // (at least 1 for the wildcard label + 1 for the dot separator)
+        if hostname.len() <= rest.len() + 1 {
+            return false;
+        }
+
+        // The hostname must have exactly one more label than the pattern
+        // e.g., `*.example.com` (2 labels) should match `www.example.com` (3 labels)
+        let prefix = &hostname[..hostname.len() - rest.len() -1];
+
+        // The wildcard replaces exactly one label (no dots in the substituted part)
+        return !prefix.contains('.');
+    }
+
+    false
 }
 
 #[cfg(test)]
-mod test {
+mod tests {
     use super::*;
     use crate::checker::cert_chain_checker::test_utils::make_self_signed_cert_with_cn;
 
     #[test]
-    fn hostname_matches() {
+    fn test_exact_hostname_match() {
         let cert = make_self_signed_cert_with_cn("example.com");
         let mut out = CheckResult::new("Test");
 
@@ -65,13 +104,48 @@ mod test {
     }
 
     #[test]
-    fn test_leaf_hostname_match_success() {
-        let cert = make_self_signed_cert_with_cn("example.com");
+    fn test_exact_match_case_insensitive() {
+        let cert = make_self_signed_cert_with_cn("Example.COM");
+        let mut out = CheckResult::new("Test");
 
-        let mut result = CheckResult::new("test");
-        check_leaf_matches_hostname(&cert, "example.com", &mut result);
+        check_leaf_matches_hostname(cert.as_ref(), "example.com", &mut out);
 
-        assert!(result.errors.is_empty(), "should match hostname");
+        assert!(out.errors.is_empty());
+    }
+
+    #[test]
+    fn test_wildcard_single_level() {
+        assert!(dns_name_matches("*.example.com", "www.example.com"));
+    }
+
+    #[test]
+    fn test_wildcard_does_not_match_multiple_levels() {
+        assert!(!dns_name_matches("*.example.com", "a.b.example.com"));
+    }
+
+    #[test]
+    fn test_wildcard_does_not_match_empty_label() {
+        assert!(!dns_name_matches("*.example.com", "example.com"));
+    }
+
+    #[test]
+    fn test_wildcard_case_insensitive() {
+        assert!(dns_name_matches("*.Example.COM", "www.example.com"));
+    }
+
+    #[test]
+    fn test_wildcard_only_at_start() {
+        assert!(!dns_name_matches("www.*.com", "www.example.com"));
+    }
+
+    #[test]
+    fn test_multiple_wildcards_invalid() {
+        assert!(!dns_name_matches("*.*.example.com", "a.b.example.com"));
+    }
+
+    #[test]
+    fn test_plain_subdomain_mismatch() {
+        assert!(!dns_name_matches("www.example.com", "api.example.com"));
     }
 
     #[test]
@@ -86,6 +160,29 @@ mod test {
         assert!(
             result.errors[0].contains("Leaf certificate does not match hostname"),
             "expected specific error message"
+        );
+    }
+
+    #[test]
+    fn test_wildcard_certificate_matches_subdomain() {
+        let cert = make_self_signed_cert_with_cn("*.example.com");
+
+        let mut result = CheckResult::new("test");
+        check_leaf_matches_hostname(&cert, "www.example.com", &mut result);
+
+        assert!(result.errors.is_empty(), "wildcard cert should match subdomain");
+    }
+
+    #[test]
+    fn test_wildcard_certificate_rejects_multi_level() {
+        let cert = make_self_signed_cert_with_cn("*.example.com");
+
+        let mut result = CheckResult::new("test");
+        check_leaf_matches_hostname(&cert, "a.b.example.com", &mut result);
+
+        assert!(
+            !result.errors.is_empty(),
+            "wildcard cert should NOT match multi-level subdomain"
         );
     }
 }
