@@ -9,6 +9,8 @@ A command-line tool for diagnosing and inspecting HTTPS/TLS certificates and con
 - **Certificate Date Validation**: Check if certificates are currently valid and warn about upcoming expiration
 - **Hostname Verification**: Validate that the leaf certificate matches the target hostname (including wildcard support)
 - **Chain Trust Verification**: Verify that the certificate chain is trusted against system root certificates
+- **TLS Protocol Version Check**: Determine the negotiated TLS version and flag deprecated versions
+- **WebSocket (WSS) Upgrade Check**: Perform an RFC 6455 WebSocket upgrade over TLS and validate response headers (`101`, `Upgrade`, `Connection`, `Sec-WebSocket-Accept`, optional subprotocol)
 - **Verbose Output**: Detailed certificate information including serial numbers, validity dates, and full X.509 details
 
 ## Installation
@@ -41,11 +43,31 @@ The binary will be available at `target/release/https_inspector`.
 
 ## Usage
 
-### Basic Usage
+### Basic Usage (HTTPS)
 
 ```bash
 ./https_inspector https://example.com
 ```
+
+### Basic Usage (WSS)
+
+Inspect a WebSocket endpoint (TLS):
+
+```bash
+./https_inspector wss://echo.websocket.events/
+```
+
+Inspect a WebSocket endpoint with query parameters. Important: quote or escape `&` in shells like bash/zsh so it is not treated as a background operator:
+
+```bash
+# Option 1: quote the whole URL
+./https_inspector 'wss://demo.piesocket.com/v3/channel_1?api_key=demo&notify_self'
+
+# Option 2: escape ampersand
+./https_inspector wss://demo.piesocket.com/v3/channel_1?api_key=demo\&notify_self
+```
+
+Both commands run synchronously; if you see your shell prompt return immediately with a job like `[1] 12345`, it means the `&` was not quoted/escaped and your shell backgrounded the process.
 
 ### Specify Custom Timeout
 
@@ -104,6 +126,22 @@ NOTE: Extracted the following Certificate Chain:
 NOTE: Certificate chain is valid now
 NOTE: Certificate chain is valid in one month
 NOTE: Certificates chain is trusted
+```
+
+### Supported URL schemes
+
+- `https://` and `http://` use the HTTPS checkers (connectivity, TLS version, certificate chain)
+- `wss://` and `ws://` use the WebSocket (WSS) upgrade checker
+- Any other scheme is rejected as unsupported with a clear error
+
+If you pass a bare host like `example.com`, it is normalized to `https://example.com/`.
+
+### Integration tests for WSS (optional/live)
+
+There is an optional integration test that reaches a public WebSocket echo service. It is disabled by default to avoid flakiness. To run it:
+
+```bash
+cargo test --features wss_integration --test wss_integration
 ```
 
 ## Understanding the Output
