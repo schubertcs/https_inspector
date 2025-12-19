@@ -5,6 +5,7 @@ use crate::checker::cert_chain_checker::checker::CertChainChecker;
 use crate::checker::cert_chain_checker::config::CertChainConfig;
 use crate::checker::connectivity_checker::{ConnectionChecker, ConnectionConfig};
 use crate::checker::protocol_version_checker::{ProtocolVersionChecker, ProtocolVersionConfig};
+use crate::checker::wss_checker::{WssChecker, WssConfig};
 use crate::types::checker::{CheckContext, Checker};
 use clap::Parser;
 use std::time::Duration;
@@ -14,7 +15,7 @@ use url::Url;
 #[derive(Parser, Debug)]
 #[command(author, version, about)]
 struct Args {
-    /// URL to inspect, e.g. https://example.org or example.org
+    /// URL to inspect, e.g. https://example.org or example.org. For WebSockets use wss://...
     target: String,
 
     /// Timeout in seconds
@@ -31,26 +32,17 @@ fn main() -> anyhow::Result<()> {
 
     let timeout = Duration::from_secs(args.timeout);
 
-    let checkers: Vec<Box<dyn Checker>> = vec![
-        Box::new(ConnectionChecker::new(ConnectionConfig::new(timeout))),
-        Box::new(ProtocolVersionChecker::new(ProtocolVersionConfig::new(
-            timeout,
-        ))),
-        Box::new(CertChainChecker::new(CertChainConfig::new(
-            timeout,
-            args.verbose,
-        ))),
-    ];
-
-    let ctx = CheckContext {
-        url: &normalize_url(&args.target)?,
-    };
+    let url = normalize_url(&args.target)?;
 
     let mut results = Vec::new();
 
-    for checker in &checkers {
-        let result = checker.check(&ctx);
-        results.push(result);
+    match url.scheme() {
+        // Explicit WebSocket schemes
+        "wss" | "ws" => run_wss_checks(&url, timeout, &mut results),
+        // Explicit HTTP(S) schemes
+        "https" | "http" => run_https_checks(&url, timeout, args.verbose, &mut results),
+        // Any other scheme is unsupported for now
+        other => anyhow::bail!("Unsupported URL scheme: {}", other),
     }
 
     for r in results {
@@ -73,12 +65,63 @@ fn main() -> anyhow::Result<()> {
 // Normalize target to URL
 // If user passed "example.org" we build https://example.org/
 fn normalize_url(target: &str) -> anyhow::Result<Url> {
-    let url = if target.starts_with("http://") || target.starts_with("https://") {
+    let url = if target.starts_with("http://")
+        || target.starts_with("https://")
+        || target.starts_with("wss://")
+        || target.starts_with("ws://")
+    {
         Url::parse(target)?
     } else {
         Url::parse(&format!("https://{}", target))?
     };
     Ok(url)
+}
+
+fn run_wss_checks(
+    url: &Url,
+    timeout: Duration,
+    results: &mut Vec<crate::types::check_result::CheckResult>,
+) {
+    // Build path including query if present
+    let mut path = url.path().to_string();
+    if path.is_empty() {
+        path = "/".to_string();
+    }
+    if let Some(q) = url.query()
+        && !q.is_empty()
+    {
+        path.push('?');
+        path.push_str(q);
+    }
+
+    let wss_cfg = WssConfig::new(timeout, path);
+    let checker = WssChecker::new(wss_cfg);
+    let ctx = CheckContext { url };
+    results.push(checker.check(&ctx));
+}
+
+fn run_https_checks(
+    url: &Url,
+    timeout: Duration,
+    verbose: bool,
+    results: &mut Vec<crate::types::check_result::CheckResult>,
+) {
+    let checkers: Vec<Box<dyn Checker>> = vec![
+        Box::new(ConnectionChecker::new(ConnectionConfig::new(timeout))),
+        Box::new(ProtocolVersionChecker::new(ProtocolVersionConfig::new(
+            timeout,
+        ))),
+        Box::new(CertChainChecker::new(CertChainConfig::new(
+            timeout, verbose,
+        ))),
+    ];
+
+    let ctx = CheckContext { url };
+
+    for checker in &checkers {
+        let result = checker.check(&ctx);
+        results.push(result);
+    }
 }
 
 #[cfg(test)]
