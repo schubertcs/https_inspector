@@ -38,10 +38,8 @@ fn main() -> anyhow::Result<ExitCode> {
     let mut results = Vec::new();
 
     match url.scheme() {
-        // Explicit WebSocket schemes
-        "wss" | "ws" => run_wss_checks(&url, timeout, &mut results),
-        // Explicit HTTP(S) schemes
-        "https" | "http" => run_https_checks(&url, timeout, args.verbose, &mut results),
+        "wss" => run_wss_checks(&url, timeout, &mut results),
+        "https" => run_https_checks(&url, timeout, args.verbose, &mut results),
         other => unreachable!("scheme {other} is rejected by normalize_url"),
     }
 
@@ -67,19 +65,30 @@ fn exit_status(results: &[CheckResult]) -> u8 {
     u8::from(results.iter().any(|r| !r.errors.is_empty()))
 }
 
-const SUPPORTED_SCHEMES: [&str; 4] = ["https", "http", "wss", "ws"];
+const SUPPORTED_SCHEMES: [&str; 2] = ["https", "wss"];
 
 /// Normalizes the target to a URL.
 ///
 /// Targets without a scheme (`example.org`, `example.org:8443`) get
-/// `https://` prepended. Targets with any other scheme than the supported
-/// ones are rejected.
+/// `https://` prepended. Plaintext schemes (`http`, `ws`) and any other
+/// unsupported scheme are rejected.
 fn normalize_url(target: &str) -> anyhow::Result<Url> {
     let url = if target.contains("://") {
         Url::parse(target)?
     } else {
         Url::parse(&format!("https://{target}"))?
     };
+    let secure_alternative = match url.scheme() {
+        "http" => Some("https"),
+        "ws" => Some("wss"),
+        _ => None,
+    };
+    if let Some(alternative) = secure_alternative {
+        anyhow::bail!(
+            "Plaintext scheme {}:// is not supported, this tool inspects TLS. Use {alternative}:// instead.",
+            url.scheme()
+        );
+    }
     if !SUPPORTED_SCHEMES.contains(&url.scheme()) {
         anyhow::bail!("Unsupported URL scheme: {}", url.scheme());
     }
@@ -167,6 +176,20 @@ mod tests {
     fn test_normalize_url_rejects_unsupported_scheme() {
         let err = normalize_url("ftp://localhost").unwrap_err();
         assert_eq!(err.to_string(), "Unsupported URL scheme: ftp");
+    }
+
+    #[test]
+    fn test_normalize_url_rejects_plaintext_schemes() {
+        let err = normalize_url("http://example.com").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Plaintext scheme http:// is not supported, this tool inspects TLS. Use https:// instead."
+        );
+        let err = normalize_url("ws://example.com").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Plaintext scheme ws:// is not supported, this tool inspects TLS. Use wss:// instead."
+        );
     }
 
     #[test]

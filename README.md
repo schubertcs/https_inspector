@@ -130,8 +130,9 @@ NOTE: Certificates chain is trusted
 
 ### Supported URL schemes
 
-- `https://` and `http://` use the HTTPS checkers (connectivity, TLS version, certificate chain)
-- `wss://` and `ws://` use the WebSocket (WSS) upgrade checker
+- `https://` uses the HTTPS checkers (connectivity, TLS version, certificate chain)
+- `wss://` uses the WebSocket (WSS) upgrade checker
+- The plaintext schemes `http://` and `ws://` are rejected, since there is no TLS to inspect
 - Any other scheme is rejected as unsupported with a clear error
 
 If you pass a bare host like `example.com`, it is normalized to `https://example.com/`.
