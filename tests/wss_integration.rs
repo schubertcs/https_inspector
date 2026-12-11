@@ -21,9 +21,18 @@ fn wss_upgrade_public_echo() {
     let ctx = CheckContext { url: &url };
     let result = checker.check(&ctx);
 
-    // We don't assert strict success because the external service may be down or filtered.
-    // The test mainly ensures no panics and basic flow works under live conditions.
+    // This test is opt-in (feature `wss_integration`) and talks to a live
+    // service, so it is expected to fail if that service is unreachable.
+    // Offline coverage of the upgrade flow lives in the WSS checker's unit
+    // tests, which use a local TLS server.
     assert!(
-        !result.notes().is_empty() || !result.errors().is_empty() || !result.warnings().is_empty()
+        !result.has_errors(),
+        "live WSS upgrade failed: {:?}",
+        result.errors()
+    );
+    assert!(
+        result
+            .notes()
+            .contains(&"WebSocket upgrade successful (101 Switching Protocols)")
     );
 }
