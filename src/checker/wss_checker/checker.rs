@@ -118,8 +118,14 @@ impl Checker for WssChecker {
             Ok(k) => k,
             Err(e) => return out.fail_with_error("Failed to generate Sec-WebSocket-Key: ", &e),
         };
+        // RFC 7230 5.4: the Host header includes the port unless it is the
+        // scheme's default (url.port() is None for the default port).
+        let host_header = match ctx.url.port() {
+            Some(p) => format!("{host}:{p}"),
+            None => host.to_string(),
+        };
         let request = Self::build_request(
-            host,
+            &host_header,
             &self.config.path,
             &sec_key_b64,
             &self.config.subprotocols,
@@ -277,6 +283,59 @@ fn validate_headers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
+    use crate::checker::test_server::{read_request_head, spawn_tls_server};
+    use crate::types::checker::CheckContext;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    /// Starts a local WSS server. `extra_headers` is appended to a valid 101
+    /// response. Returns the port and the captured request heads.
+    fn spawn_ws_server(extra_headers: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["127.0.0.1"], Validity::CURRENT);
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&requests);
+        let port = spawn_tls_server(std::slice::from_ref(&leaf.cert), &leaf.key, move |tls| {
+            let head = read_request_head(tls);
+            let key = head
+                .lines()
+                .find_map(|l| l.strip_prefix("Sec-WebSocket-Key: "))
+                .unwrap_or_default()
+                .to_string();
+            captured.lock().unwrap().push(head);
+            let response = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n{extra_headers}\r\n",
+                WssChecker::compute_accept(&key)
+            );
+            let _ = tls.write_all(response.as_bytes());
+            let _ = tls.shutdown();
+        });
+        (port, requests)
+    }
+
+    fn run_check(port: u16, subprotocols: &[&str]) -> CheckResult {
+        let url = url::Url::parse(&format!("wss://127.0.0.1:{port}/chat?x=1")).unwrap();
+        let mut config = WssConfig::new(Duration::from_secs(5), "/chat?x=1");
+        config.subprotocols = subprotocols.iter().map(ToString::to_string).collect();
+        WssChecker::new(config).check(&CheckContext { url: &url })
+    }
+
+    #[test]
+    fn test_upgrade_succeeds_and_host_header_includes_port() {
+        let (port, requests) = spawn_ws_server("");
+
+        let result = run_check(port, &[]);
+
+        assert!(!result.has_errors(), "errors: {:?}", result.errors());
+        let requests = requests.lock().unwrap();
+        assert!(requests[0].starts_with("GET /chat?x=1 HTTP/1.1\r\n"));
+        assert!(
+            requests[0].contains(&format!("\r\nHost: 127.0.0.1:{port}\r\n")),
+            "request: {:?}",
+            requests[0]
+        );
+    }
 
     #[test]
     fn test_compute_accept_known_vector() {
