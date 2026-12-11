@@ -3,28 +3,33 @@ use openssl::stack::Stack;
 use openssl::x509::store::{X509Store, X509StoreBuilder};
 use openssl::x509::{X509, X509StoreContext};
 
-pub fn verify_chain(certs: &[X509], out: &mut CheckResult) {
-    match system_store() {
-        Ok(store) => verify_chain_with_store(certs, &store, out),
-        Err(e) => out.add_error(format!("Failed to load system root certificates: {e}")),
-    }
-}
-
-fn system_store() -> anyhow::Result<X509Store> {
+pub(super) fn system_store() -> anyhow::Result<X509Store> {
     let mut store_builder = X509StoreBuilder::new()?;
     store_builder.set_default_paths()?;
     Ok(store_builder.build())
 }
 
-fn verify_chain_with_store(certs: &[X509], store: &X509Store, out: &mut CheckResult) {
+/// Verifies the served chain against `store`. On success returns the
+/// verified path (leaf first, ending with the trust anchor).
+pub(super) fn verify_chain_with_store(
+    certs: &[X509],
+    store: &X509Store,
+    out: &mut CheckResult,
+) -> Option<Vec<X509>> {
     let Some((leaf, intermediates)) = certs.split_first() else {
         out.add_error("No certificates provided");
-        return;
+        return None;
     };
 
     match verify_chain_trust(store, leaf, intermediates) {
-        Ok(()) => out.add_note("Certificates chain is trusted"),
-        Err(e) => out.add_error(format!("Certificate chain is not trusted: {e}")),
+        Ok(path) => {
+            out.add_note("Certificates chain is trusted");
+            Some(path)
+        }
+        Err(e) => {
+            out.add_error(format!("Certificate chain is not trusted: {e}"));
+            None
+        }
     }
 }
 
@@ -32,7 +37,7 @@ fn verify_chain_trust(
     store: &X509Store,
     leaf: &X509,
     intermediates: &[X509],
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<X509>> {
     let mut chain = Stack::new()?;
     for cert in intermediates {
         chain.push(cert.clone())?;
@@ -42,18 +47,19 @@ fn verify_chain_trust(
 
     // verify_cert() returns Ok(false) on a verification failure; the reason is
     // available via error(). Only internal OpenSSL failures yield Err.
-    let failure = ctx.init(store, leaf, &chain, |c| {
+    let outcome = ctx.init(store, leaf, &chain, |c| {
         Ok(if c.verify_cert()? {
-            None
+            let path = c
+                .chain()
+                .map(|stack| stack.iter().map(ToOwned::to_owned).collect())
+                .unwrap_or_default();
+            Ok(path)
         } else {
-            Some(c.error())
+            Err(c.error())
         })
     })?;
 
-    match failure {
-        None => Ok(()),
-        Some(err) => anyhow::bail!("{err}"),
-    }
+    outcome.map_err(|err| anyhow::anyhow!("{err}"))
 }
 
 #[cfg(test)]
@@ -74,7 +80,7 @@ mod tests {
         let cert = make_self_signed_cert_with_cn("example.com");
         let mut result = CheckResult::new("trust");
 
-        verify_chain(&[cert], &mut result);
+        let _ = verify_chain_with_store(&[cert], &system_store().unwrap(), &mut result);
 
         assert!(
             result.errors.iter().any(|e| e.contains("not trusted")),
@@ -97,7 +103,7 @@ mod tests {
         );
         let mut result = CheckResult::new("trust");
 
-        verify_chain_with_store(
+        let _ = verify_chain_with_store(
             &[leaf.cert, intermediate.cert],
             &store_with_root(&root.cert),
             &mut result,
@@ -119,7 +125,7 @@ mod tests {
         );
         let mut result = CheckResult::new("trust");
 
-        verify_chain_with_store(&[leaf.cert], &store_with_root(&root.cert), &mut result);
+        let _ = verify_chain_with_store(&[leaf.cert], &store_with_root(&root.cert), &mut result);
 
         assert!(result.errors.iter().any(|e| e.contains("not trusted")));
     }
@@ -138,7 +144,7 @@ mod tests {
         );
         let mut result = CheckResult::new("trust");
 
-        verify_chain_with_store(&[leaf.cert], &store_with_root(&root.cert), &mut result);
+        let _ = verify_chain_with_store(&[leaf.cert], &store_with_root(&root.cert), &mut result);
 
         assert!(
             result.errors.iter().any(|e| e.contains("expired")),

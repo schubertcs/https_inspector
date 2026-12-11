@@ -6,14 +6,15 @@ use openssl::x509::X509;
 const EXPIRY_WARNING_DAYS: u32 = 30;
 
 /// Reports certificates that are expired or not yet valid as errors.
-pub fn check_cert_dates_now(certs: &[X509], out: &mut CheckResult) {
+/// `certs` pairs each certificate with its index in the served chain.
+pub fn check_cert_dates_now(certs: &[(usize, &X509)], out: &mut CheckResult) {
     let now = match Asn1Time::days_from_now(0) {
         Ok(t) => t,
         Err(e) => return out.add_error(format!("Failed to compute current ASN.1 time: {e}")),
     };
 
     let mut valid = true;
-    for (i, cert) in certs.iter().enumerate() {
+    for &(i, cert) in certs {
         if cert.not_before() > now {
             valid = false;
             out.add_error(format!(
@@ -38,7 +39,7 @@ pub fn check_cert_dates_now(certs: &[X509], out: &mut CheckResult) {
 /// Warns about currently valid certificates that expire within
 /// [`EXPIRY_WARNING_DAYS`]. Already expired certificates are left to
 /// [`check_cert_dates_now`].
-pub fn check_cert_dates_in_one_month(certs: &[X509], out: &mut CheckResult) {
+pub fn check_cert_dates_in_one_month(certs: &[(usize, &X509)], out: &mut CheckResult) {
     let (now, threshold) = match (
         Asn1Time::days_from_now(0),
         Asn1Time::days_from_now(EXPIRY_WARNING_DAYS),
@@ -49,7 +50,7 @@ pub fn check_cert_dates_in_one_month(certs: &[X509], out: &mut CheckResult) {
         }
     };
 
-    for (i, cert) in certs.iter().enumerate() {
+    for &(i, cert) in certs {
         if cert.not_after() >= now && cert.not_after() < threshold {
             out.add_warning(format!(
                 "[{i}] Certificate expires within {EXPIRY_WARNING_DAYS} days (not_after = {})",
@@ -58,7 +59,7 @@ pub fn check_cert_dates_in_one_month(certs: &[X509], out: &mut CheckResult) {
         }
     }
 
-    if certs.iter().all(|cert| cert.not_after() >= threshold) {
+    if certs.iter().all(|(_, cert)| cert.not_after() >= threshold) {
         out.add_note(format!(
             "No certificate in the chain expires within the next {EXPIRY_WARNING_DAYS} days"
         ));
@@ -68,6 +69,10 @@ pub fn check_cert_dates_in_one_month(certs: &[X509], out: &mut CheckResult) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn indexed(certs: &[X509]) -> Vec<(usize, &X509)> {
+        certs.iter().enumerate().collect()
+    }
     use crate::checker::cert_chain_checker::test_utils::{
         make_cert_with_validity, make_self_signed_cert_with_cn,
     };
@@ -84,7 +89,7 @@ mod tests {
         let cert = make_cert_with_validity(&now, &long_future);
 
         let mut result = CheckResult::new("future-test");
-        check_cert_dates_in_one_month(&[cert], &mut result);
+        check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
         assert!(
             result.warnings.is_empty(),
@@ -97,7 +102,7 @@ mod tests {
         let cert = make_self_signed_cert_with_cn("example.com");
         let mut result = CheckResult::new("test");
 
-        check_cert_dates_now(&[cert], &mut result);
+        check_cert_dates_now(&indexed(&[cert]), &mut result);
 
         assert!(result.errors.is_empty());
     }
@@ -115,7 +120,7 @@ mod tests {
         let cert = make_cert_with_validity(&now, &expires_soon);
 
         let mut result = CheckResult::new("future-test");
-        check_cert_dates_in_one_month(&[cert], &mut result);
+        check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
         assert!(
             !result.warnings.is_empty(),
@@ -130,7 +135,7 @@ mod tests {
         let cert = make_cert_with_validity(&now, &in_ten_days);
         let mut result = CheckResult::new("test");
 
-        check_cert_dates_in_one_month(&[cert], &mut result);
+        check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
         assert_eq!(result.warnings.len(), 1);
         assert!(
@@ -147,8 +152,8 @@ mod tests {
         let cert = make_cert_with_validity(&before, &after);
         let mut result = CheckResult::new("test");
 
-        check_cert_dates_now(std::slice::from_ref(&cert), &mut result);
-        check_cert_dates_in_one_month(&[cert], &mut result);
+        check_cert_dates_now(&indexed(std::slice::from_ref(&cert)), &mut result);
+        check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
         assert_eq!(result.errors.len(), 1, "errors: {:?}", result.errors);
         assert!(result.errors[0].starts_with("[0] Certificate expired"));
@@ -166,7 +171,7 @@ mod tests {
         let cert = make_cert_with_validity(&from, &to);
         let mut result = CheckResult::new("test");
 
-        check_cert_dates_now(&[cert], &mut result);
+        check_cert_dates_now(&indexed(&[cert]), &mut result);
 
         assert_eq!(result.errors.len(), 1);
         assert!(

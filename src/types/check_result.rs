@@ -27,6 +27,13 @@ impl CheckResult {
         self.errors.push(msg.into());
     }
 
+    /// Appends all messages of `other` to this result.
+    pub fn append(&mut self, other: CheckResult) {
+        self.notes.extend(other.notes);
+        self.warnings.extend(other.warnings);
+        self.errors.extend(other.errors);
+    }
+
     pub fn fail_with_message(mut self, message: &str) -> Self {
         self.errors.push(message.to_string());
         self
