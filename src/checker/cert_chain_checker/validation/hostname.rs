@@ -60,8 +60,9 @@ fn dns_name_matches(pattern: &str, hostname: &str) -> bool {
             return false;
         }
 
-        // Only a single, left-most wildcard is allowed
-        if rest.contains('*') {
+        // Only a single, left-most wildcard is allowed, and it must be followed by
+        // at least two labels (browsers reject e.g. `*.com`)
+        if rest.contains('*') || !rest.contains('.') {
             return false;
         }
 
@@ -140,6 +141,12 @@ mod tests {
     fn test_wildcard_requires_dot_before_suffix() {
         assert!(!dns_name_matches("*.example.com", "evilexample.com"));
         assert!(!dns_name_matches("*.example.com", "www.evilexample.com"));
+    }
+
+    #[test]
+    fn test_wildcard_needs_at_least_two_labels() {
+        assert!(!dns_name_matches("*.com", "example.com"));
+        assert!(dns_name_matches("*.example.com", "www.example.com"));
     }
 
     #[test]
