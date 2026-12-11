@@ -1,4 +1,5 @@
 use super::config::WssConfig;
+use crate::checker::net;
 use crate::types::{check_result::CheckResult, checker::Checker};
 use anyhow::{Context, Result, anyhow};
 use base64::Engine as _;
@@ -7,8 +8,7 @@ use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
 use openssl::{rand, ssl};
 use std::fmt::Write as _;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::net::TcpStream;
 
 pub struct WssChecker {
     config: WssConfig,
@@ -97,13 +97,9 @@ impl Checker for WssChecker {
             Ok(c) => c,
             Err(e) => return out.fail_with_error("Failed to create SSL connector: ", &e),
         };
-        let addr = match resolve_addr(host, port) {
-            Ok(a) => a,
-            Err(e) => return out.fail_with_error("DNS resolve failed: ", &e),
-        };
-        let stream = match connect_tcp(&addr, self.config.timeout) {
+        let stream = match net::connect(host, port, self.config.timeout) {
             Ok(s) => s,
-            Err(e) => return out.fail_with_error("TCP connect failed: ", &e),
+            Err(e) => return out.fail_with_error("TCP connect failed: ", &format!("{e:#}")),
         };
         let mut tls = match tls_connect(&connector, host, stream) {
             Ok(s) => {
@@ -175,20 +171,6 @@ fn prepare_connector() -> Result<SslConnector> {
     let mut builder = SslConnector::builder(SslMethod::tls())?;
     builder.set_verify(SslVerifyMode::NONE);
     Ok(builder.build())
-}
-
-fn resolve_addr(host: &str, port: u16) -> Result<SocketAddr> {
-    let addr = format!("{host}:{port}");
-    addr.to_socket_addrs()?
-        .next()
-        .ok_or_else(|| anyhow!("resolve failed"))
-}
-
-fn connect_tcp(addr: &SocketAddr, timeout: Duration) -> Result<TcpStream> {
-    let stream = TcpStream::connect_timeout(addr, timeout)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
-    Ok(stream)
 }
 
 fn tls_connect(

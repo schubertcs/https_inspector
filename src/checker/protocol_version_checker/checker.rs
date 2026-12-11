@@ -1,7 +1,7 @@
 use super::config::ProtocolVersionConfig;
+use crate::checker::net;
 use crate::types::{check_result::CheckResult, checker::Checker};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
-use std::net::{TcpStream, ToSocketAddrs};
 
 pub struct ProtocolVersionChecker {
     config: ProtocolVersionConfig,
@@ -50,15 +50,7 @@ fn detect_protocol_version(
     builder.set_verify(SslVerifyMode::NONE);
     let connector = builder.build();
 
-    let addr = format!("{host}:{port}");
-    let socket_addr = &addr
-        .to_socket_addrs()?
-        .next()
-        .ok_or_else(|| anyhow::anyhow!("could not resolve socket address: {addr}"))?;
-
-    let stream = TcpStream::connect_timeout(socket_addr, timeout)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
+    let stream = net::connect(host, port, timeout)?;
 
     let ssl_stream = connector.connect(host, stream)?;
     let ssl_ref = ssl_stream.ssl();

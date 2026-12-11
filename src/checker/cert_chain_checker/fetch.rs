@@ -1,7 +1,7 @@
+use crate::checker::net;
 use anyhow::Context;
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
 use openssl::x509::X509;
-use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Result<Vec<X509>> {
@@ -10,14 +10,7 @@ pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Res
     builder.set_verify(SslVerifyMode::NONE);
     let connector = builder.build();
 
-    let addr = format!("{host}:{port}");
-    let socket_addr = &addr
-        .to_socket_addrs()?
-        .next()
-        .context(format!("could not resolve socket address: {addr}"))?;
-    let stream = TcpStream::connect_timeout(socket_addr, timeout)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
+    let stream = net::connect(host, port, timeout)?;
 
     let ssl_stream = match connector.connect(host, stream) {
         Ok(stream) => stream,
