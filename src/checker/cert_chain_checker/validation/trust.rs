@@ -23,7 +23,7 @@ pub(super) fn verify_chain_with_store(
 
     match verify_chain_trust(store, leaf, intermediates) {
         Ok(path) => {
-            out.add_note("Certificates chain is trusted");
+            out.add_note("Certificate chain is trusted");
             Some(path)
         }
         Err(e) => {
