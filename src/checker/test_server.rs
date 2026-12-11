@@ -2,7 +2,7 @@
 #![cfg(test)]
 
 use openssl::pkey::{PKeyRef, Private};
-use openssl::ssl::{SslAcceptor, SslMethod, SslStream};
+use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVersion};
 use openssl::x509::X509;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -16,7 +16,24 @@ pub fn spawn_tls_server(
     key: &PKeyRef<Private>,
     handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
 ) -> u16 {
+    spawn_tls_server_with_max_version(chain, key, None, handler)
+}
+
+/// Like [`spawn_tls_server`], but limits the server to `max_version`
+/// (e.g. TLS 1.0) to simulate legacy servers.
+pub fn spawn_tls_server_with_max_version(
+    chain: &[X509],
+    key: &PKeyRef<Private>,
+    max_version: Option<SslVersion>,
+    handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
+) -> u16 {
     let mut builder = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+    if let Some(version) = max_version {
+        builder.set_security_level(0);
+        builder.set_cipher_list("DEFAULT@SECLEVEL=0").unwrap();
+        builder.set_min_proto_version(Some(version)).unwrap();
+        builder.set_max_proto_version(Some(version)).unwrap();
+    }
     builder.set_certificate(&chain[0]).unwrap();
     for extra in &chain[1..] {
         builder.add_extra_chain_cert(extra.clone()).unwrap();

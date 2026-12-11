@@ -27,9 +27,23 @@ pub fn error_chain_contains(error: &(dyn Error + 'static), pattern: &str) -> boo
     false
 }
 
-/// Specialized version for `anyhow::Error` that handles the conversion automatically
-pub fn anyhow_error_contains(error: &anyhow::Error, pattern: &str) -> bool {
-    error_chain_contains(error.as_ref(), pattern)
+/// OpenSSL error fragments indicating that client and server could not agree
+/// on a protocol version, because the server only speaks versions our client
+/// refuses (client-side rejection) or rejects all versions we offer
+/// (server-side `protocol_version` alert).
+const UNSUPPORTED_PROTOCOL_PATTERNS: [&str; 4] = [
+    "unsupported protocol",
+    "version not supported",
+    "ssl_choose_client_version",
+    "alert protocol version",
+];
+
+/// Returns true if the error chain indicates a TLS protocol version mismatch,
+/// i.e. the server requires a protocol version the client does not support.
+pub fn is_unsupported_protocol_error(error: &(dyn Error + 'static)) -> bool {
+    UNSUPPORTED_PROTOCOL_PATTERNS
+        .iter()
+        .any(|pattern| error_chain_contains(error, pattern))
 }
 
 /// Renders an error and all of its sources on one line, separated by `: `.

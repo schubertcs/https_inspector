@@ -1,5 +1,5 @@
 use super::{config::CertChainConfig, fetch, report, validation};
-use crate::checker::utils::{anyhow_error_contains, error_chain_to_string};
+use crate::checker::utils::{error_chain_to_string, is_unsupported_protocol_error};
 use crate::types::{check_result::CheckResult, checker::Checker};
 
 pub struct CertChainChecker {
@@ -26,10 +26,7 @@ impl Checker for CertChainChecker {
             Ok(c) => c,
             Err(e) => {
                 // Check if the error is due to unsupported protocol
-                if anyhow_error_contains(&e, "unsupported protocol")
-                    || anyhow_error_contains(&e, "version not supported")
-                    || anyhow_error_contains(&e, "ssl_choose_client_version")
-                {
+                if is_unsupported_protocol_error(e.as_ref()) {
                     out.add_note(
                         "Certificate chain check skipped: Server requires an old/unsupported TLS version. \
                         See TLS Protocol Version check for details."

@@ -1,6 +1,6 @@
 use super::config::ProtocolVersionConfig;
 use crate::checker::net;
-use crate::checker::utils::error_chain_to_string;
+use crate::checker::utils::{error_chain_to_string, is_unsupported_protocol_error};
 use crate::types::{check_result::CheckResult, checker::Checker};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
 
@@ -65,13 +65,7 @@ fn detect_protocol_version(
 /// Attempts to infer old TLS protocol versions from OpenSSL error messages.
 /// Modern OpenSSL doesn't allow negotiating old protocols, so we detect them by error.
 fn infer_old_protocol_from_error(error: &anyhow::Error) -> Option<String> {
-    let error_str = error.to_string();
-
-    // OpenSSL error messages that indicate old protocol versions
-    if error_str.contains("unsupported protocol")
-        || error_str.contains("version not supported")
-        || error_str.contains("ssl_choose_client_version")
-    {
+    if is_unsupported_protocol_error(error.as_ref()) {
         // We can't determine the exact version from the error alone,
         // but we know it's an old protocol that our client doesn't support
         return Some("UNSUPPORTED_OLD_PROTOCOL".to_string());
@@ -128,6 +122,35 @@ fn evaluate_protocol_version(version_str: &str, out: &mut CheckResult) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
+    use crate::checker::test_server::{respond_ok, spawn_tls_server_with_max_version};
+    use crate::types::checker::CheckContext;
+    use openssl::ssl::SslVersion;
+    use std::time::Duration;
+
+    #[test]
+    fn test_detects_server_that_only_speaks_tls10() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["localhost"], Validity::CURRENT);
+        let port = spawn_tls_server_with_max_version(
+            std::slice::from_ref(&leaf.cert),
+            &leaf.key,
+            Some(SslVersion::TLS1),
+            respond_ok,
+        );
+        let url = url::Url::parse(&format!("https://127.0.0.1:{port}/")).unwrap();
+        let checker =
+            ProtocolVersionChecker::new(ProtocolVersionConfig::new(Duration::from_secs(5)));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert_eq!(result.errors.len(), 1);
+        assert!(
+            result.errors[0].contains("deprecated TLS version"),
+            "got: {}",
+            result.errors[0]
+        );
+    }
 
     #[test]
     fn test_evaluate_protocol_version_ssl3() {

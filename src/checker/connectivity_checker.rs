@@ -1,4 +1,4 @@
-use crate::checker::utils::{error_chain_contains, error_chain_to_string};
+use crate::checker::utils::{error_chain_to_string, is_unsupported_protocol_error};
 use crate::types::check_result::CheckResult;
 use crate::types::checker::{CheckContext, Checker};
 use reqwest::blocking::Client;
@@ -47,10 +47,7 @@ impl Checker for ConnectionChecker {
             }
             Err(e) => {
                 // Check if the error is due to unsupported protocol
-                if error_chain_contains(&e, "unsupported protocol")
-                    || error_chain_contains(&e, "version not supported")
-                    || error_chain_contains(&e, "ssl_choose_client_version")
-                {
+                if is_unsupported_protocol_error(&e) {
                     out.add_note(
                         "Certificate chain check skipped: Server requires an old/unsupported TLS version. \
                         See TLS Protocol Version check for details."
