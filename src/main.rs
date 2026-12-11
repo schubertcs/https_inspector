@@ -1,13 +1,12 @@
-mod checker;
-mod types;
-
-use crate::checker::cert_chain_checker::checker::CertChainChecker;
-use crate::checker::cert_chain_checker::config::CertChainConfig;
-use crate::checker::connectivity_checker::{ConnectionChecker, ConnectionConfig};
-use crate::checker::protocol_version_checker::{ProtocolVersionChecker, ProtocolVersionConfig};
-use crate::checker::wss_checker::{WssChecker, WssConfig};
-use crate::types::checker::{CheckContext, Checker};
 use clap::Parser;
+use https_inspector::checker::cert_chain_checker::checker::CertChainChecker;
+use https_inspector::checker::cert_chain_checker::config::CertChainConfig;
+use https_inspector::checker::connectivity_checker::{ConnectionChecker, ConnectionConfig};
+use https_inspector::checker::protocol_version_checker::{
+    ProtocolVersionChecker, ProtocolVersionConfig,
+};
+use https_inspector::checker::wss_checker::{WssChecker, WssConfig};
+use https_inspector::types::checker::{CheckContext, Checker};
 use std::time::Duration;
 use url::Url;
 
@@ -80,7 +79,7 @@ fn normalize_url(target: &str) -> anyhow::Result<Url> {
 fn run_wss_checks(
     url: &Url,
     timeout: Duration,
-    results: &mut Vec<crate::types::check_result::CheckResult>,
+    results: &mut Vec<https_inspector::types::check_result::CheckResult>,
 ) {
     // Build path including query if present
     let mut path = url.path().to_string();
@@ -104,7 +103,7 @@ fn run_https_checks(
     url: &Url,
     timeout: Duration,
     verbose: bool,
-    results: &mut Vec<crate::types::check_result::CheckResult>,
+    results: &mut Vec<https_inspector::types::check_result::CheckResult>,
 ) {
     let checkers: Vec<Box<dyn Checker>> = vec![
         Box::new(ConnectionChecker::new(ConnectionConfig::new(timeout))),
