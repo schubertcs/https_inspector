@@ -2,71 +2,66 @@ use crate::types::check_result::CheckResult;
 use openssl::asn1::Asn1Time;
 use openssl::x509::X509;
 
-#[derive(Clone, Copy)]
-enum Severity {
-    Error,
-    Warning,
-}
+/// Days before expiry at which a warning is emitted.
+const EXPIRY_WARNING_DAYS: u32 = 30;
 
+/// Reports certificates that are expired or not yet valid as errors.
 pub fn check_cert_dates_now(certs: &[X509], out: &mut CheckResult) {
-    check_cert_dates_with_offset(certs, 0, "now", Severity::Error, out);
-}
-
-pub fn check_cert_dates_in_one_month(certs: &[X509], out: &mut CheckResult) {
-    check_cert_dates_with_offset(certs, 30, "in one month", Severity::Warning, out);
-}
-
-fn check_cert_dates_with_offset(
-    certs: &[X509],
-    offset_days: u32,
-    label: &str,
-    severity: Severity,
-    out: &mut CheckResult,
-) {
-    let ref_time = match Asn1Time::days_from_now(offset_days) {
+    let now = match Asn1Time::days_from_now(0) {
         Ok(t) => t,
-        Err(e) => {
-            out.add_error(format!("Failed to compute ASN.1 time for {label}: {e:?}"));
-            return;
-        }
+        Err(e) => return out.add_error(format!("Failed to compute current ASN.1 time: {e}")),
     };
 
-    let add = |msg: String, out: &mut CheckResult| match severity {
-        Severity::Error => out.add_error(msg),
-        Severity::Warning => out.add_warning(msg),
-    };
-
-    let mut success = true;
+    let mut valid = true;
     for (i, cert) in certs.iter().enumerate() {
-        if cert.not_before() > ref_time {
-            success = false;
-            add(
-                format!(
-                    "[{}] Certificate not valid {} (not_before = {})",
-                    i,
-                    label,
-                    cert.not_before()
-                ),
-                out,
-            );
+        if cert.not_before() > now {
+            valid = false;
+            out.add_error(format!(
+                "[{i}] Certificate is not yet valid (not_before = {})",
+                cert.not_before()
+            ));
         }
-
-        if cert.not_after() < ref_time {
-            success = false;
-            add(
-                format!(
-                    "[{}] Certificate expired {} (not_after = {})",
-                    i,
-                    label,
-                    cert.not_after()
-                ),
-                out,
-            );
+        if cert.not_after() < now {
+            valid = false;
+            out.add_error(format!(
+                "[{i}] Certificate expired (not_after = {})",
+                cert.not_after()
+            ));
         }
     }
 
-    if success {
-        out.add_note(format!("Certificate chain is valid {label}"));
+    if valid {
+        out.add_note("Certificate chain is valid now");
+    }
+}
+
+/// Warns about currently valid certificates that expire within
+/// [`EXPIRY_WARNING_DAYS`]. Already expired certificates are left to
+/// [`check_cert_dates_now`].
+pub fn check_cert_dates_in_one_month(certs: &[X509], out: &mut CheckResult) {
+    let (now, threshold) = match (
+        Asn1Time::days_from_now(0),
+        Asn1Time::days_from_now(EXPIRY_WARNING_DAYS),
+    ) {
+        (Ok(now), Ok(threshold)) => (now, threshold),
+        (Err(e), _) | (_, Err(e)) => {
+            return out.add_error(format!("Failed to compute ASN.1 time: {e}"));
+        }
+    };
+
+    for (i, cert) in certs.iter().enumerate() {
+        if cert.not_after() >= now && cert.not_after() < threshold {
+            out.add_warning(format!(
+                "[{i}] Certificate expires within {EXPIRY_WARNING_DAYS} days (not_after = {})",
+                cert.not_after()
+            ));
+        }
+    }
+
+    if certs.iter().all(|cert| cert.not_after() >= threshold) {
+        out.add_note(format!(
+            "No certificate in the chain expires within the next {EXPIRY_WARNING_DAYS} days"
+        ));
     }
 }
 
@@ -125,6 +120,59 @@ mod tests {
         assert!(
             !result.warnings.is_empty(),
             "Expected warning for cert expiring before one month"
+        );
+    }
+
+    #[test]
+    fn test_expiring_soon_warning_wording() {
+        let now = Asn1Time::days_from_now(0).unwrap();
+        let in_ten_days = Asn1Time::days_from_now(10).unwrap();
+        let cert = make_cert_with_validity(&now, &in_ten_days);
+        let mut result = CheckResult::new("test");
+
+        check_cert_dates_in_one_month(&[cert], &mut result);
+
+        assert_eq!(result.warnings.len(), 1);
+        assert!(
+            result.warnings[0].starts_with("[0] Certificate expires within 30 days"),
+            "got: {}",
+            result.warnings[0]
+        );
+    }
+
+    #[test]
+    fn test_expired_cert_is_reported_once_as_error() {
+        let before = Asn1Time::from_unix(1_600_000_000).unwrap();
+        let after = Asn1Time::from_unix(1_600_086_400).unwrap();
+        let cert = make_cert_with_validity(&before, &after);
+        let mut result = CheckResult::new("test");
+
+        check_cert_dates_now(std::slice::from_ref(&cert), &mut result);
+        check_cert_dates_in_one_month(&[cert], &mut result);
+
+        assert_eq!(result.errors.len(), 1, "errors: {:?}", result.errors);
+        assert!(result.errors[0].starts_with("[0] Certificate expired"));
+        assert!(
+            result.warnings.is_empty(),
+            "warnings: {:?}",
+            result.warnings
+        );
+    }
+
+    #[test]
+    fn test_not_yet_valid_cert_wording() {
+        let from = Asn1Time::days_from_now(5).unwrap();
+        let to = Asn1Time::days_from_now(100).unwrap();
+        let cert = make_cert_with_validity(&from, &to);
+        let mut result = CheckResult::new("test");
+
+        check_cert_dates_now(&[cert], &mut result);
+
+        assert_eq!(result.errors.len(), 1);
+        assert!(
+            result.errors[0].starts_with("[0] Certificate is not yet valid"),
+            "got: {}",
+            result.errors[0]
         );
     }
 }

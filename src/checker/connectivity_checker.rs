@@ -50,7 +50,7 @@ impl Checker for ConnectionChecker {
                 if is_unsupported_protocol_error(&e) {
                     out.add_note(
                         "Connection check skipped: Server requires an old/unsupported TLS version. \
-                        See TLS Protocol Version check for details."
+                        See TLS Protocol Version check for details.",
                     );
                     return out;
                 }
