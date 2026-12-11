@@ -8,6 +8,7 @@ use https_inspector::checker::protocol_version_checker::{
 use https_inspector::checker::wss_checker::{WssChecker, WssConfig};
 use https_inspector::types::check_result::CheckResult;
 use https_inspector::types::checker::{CheckContext, Checker};
+use std::fmt::Write as _;
 use std::process::ExitCode;
 use std::time::Duration;
 use url::Url;
@@ -43,26 +44,28 @@ fn main() -> anyhow::Result<ExitCode> {
         other => unreachable!("scheme {other} is rejected by normalize_url"),
     }
 
-    for r in &results {
-        println!("=== {} ===", r.name);
-        for e in &r.errors {
-            println!("ERROR: {e}");
-        }
-        for w in &r.warnings {
-            println!("WARN: {w}");
-        }
-        for n in &r.notes {
-            println!("NOTE: {n}");
-        }
-        println!();
-    }
+    print!("{}", render(&results));
 
     Ok(ExitCode::from(exit_status(&results)))
 }
 
+/// Renders all results as text, keeping the order in which messages were
+/// reported within each check.
+fn render(results: &[CheckResult]) -> String {
+    let mut out = String::new();
+    for r in results {
+        let _ = writeln!(out, "=== {} ===", r.name);
+        for m in r.messages() {
+            let _ = writeln!(out, "{}: {}", m.severity.label(), m.text);
+        }
+        out.push('\n');
+    }
+    out
+}
+
 /// Process exit status: 0 if no check reported an error, 1 otherwise.
 fn exit_status(results: &[CheckResult]) -> u8 {
-    u8::from(results.iter().any(|r| !r.errors.is_empty()))
+    u8::from(results.iter().any(CheckResult::has_errors))
 }
 
 const SUPPORTED_SCHEMES: [&str; 2] = ["https", "wss"];
@@ -146,6 +149,18 @@ mod tests {
             r.add_warning(*w);
         }
         r
+    }
+
+    #[test]
+    fn test_render_keeps_message_order() {
+        let mut r = CheckResult::new("Basic Connection");
+        r.add_note("TLS Handshake was successful");
+        r.add_error("Unexpected HTTP status code: 500");
+
+        assert_eq!(
+            render(&[r]),
+            "=== Basic Connection ===\nNOTE: TLS Handshake was successful\nERROR: Unexpected HTTP status code: 500\n\n"
+        );
     }
 
     #[test]

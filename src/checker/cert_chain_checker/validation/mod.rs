@@ -85,8 +85,8 @@ mod tests {
             &mut result,
         );
 
-        assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
-        assert!(result.notes.iter().any(|n| n.contains("is trusted")));
+        assert!(result.errors().is_empty(), "errors: {:?}", result.errors());
+        assert!(result.notes().iter().any(|n| n.contains("is trusted")));
     }
 
     #[test]
@@ -108,10 +108,10 @@ mod tests {
 
         assert!(
             result
-                .errors
+                .errors()
                 .iter()
                 .any(|e| e.contains("Certificate expired"))
         );
-        assert!(result.errors.iter().any(|e| e.contains("not trusted")));
+        assert!(result.errors().iter().any(|e| e.contains("not trusted")));
     }
 }

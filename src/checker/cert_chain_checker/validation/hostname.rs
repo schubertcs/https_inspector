@@ -122,7 +122,7 @@ mod tests {
 
         check_leaf_matches_hostname(cert.as_ref(), "example.com", &mut out);
 
-        assert!(out.errors.is_empty());
+        assert!(out.errors().is_empty());
     }
 
     #[test]
@@ -132,7 +132,7 @@ mod tests {
 
         check_leaf_matches_hostname(cert.as_ref(), "example.com", &mut out);
 
-        assert!(out.errors.is_empty());
+        assert!(out.errors().is_empty());
     }
 
     #[test]
@@ -186,7 +186,7 @@ mod tests {
         check_leaf_matches_hostname(&leaf.cert, "example.com", &mut result);
 
         assert!(
-            !result.errors.is_empty(),
+            !result.errors().is_empty(),
             "CN must be ignored when the certificate has a DNS SAN"
         );
     }
@@ -204,7 +204,7 @@ mod tests {
 
         check_leaf_matches_hostname(&leaf.cert, "example.com", &mut result);
 
-        assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
+        assert!(result.errors().is_empty(), "errors: {:?}", result.errors());
     }
 
     #[test]
@@ -215,7 +215,7 @@ mod tests {
         for host in ["127.0.0.1", "[::1]"] {
             let mut result = CheckResult::new("test");
             check_leaf_matches_hostname(&leaf.cert, host, &mut result);
-            assert!(result.errors.is_empty(), "{host}: {:?}", result.errors);
+            assert!(result.errors().is_empty(), "{host}: {:?}", result.errors());
         }
     }
 
@@ -232,7 +232,7 @@ mod tests {
 
         check_leaf_matches_hostname(&leaf.cert, "127.0.0.1", &mut result);
 
-        assert!(!result.errors.is_empty());
+        assert!(!result.errors().is_empty());
     }
 
     #[test]
@@ -247,10 +247,13 @@ mod tests {
         let mut result = CheckResult::new("test");
         check_leaf_matches_hostname(&cert, "example.com", &mut result);
 
-        assert!(!result.errors.is_empty(), "should detect hostname mismatch");
+        assert!(
+            !result.errors().is_empty(),
+            "should detect hostname mismatch"
+        );
 
         assert!(
-            result.errors[0].contains("Leaf certificate does not match hostname"),
+            result.errors()[0].contains("Leaf certificate does not match hostname"),
             "expected specific error message"
         );
     }
@@ -263,7 +266,7 @@ mod tests {
         check_leaf_matches_hostname(&cert, "www.example.com", &mut result);
 
         assert!(
-            result.errors.is_empty(),
+            result.errors().is_empty(),
             "wildcard cert should match subdomain"
         );
     }
@@ -276,7 +279,7 @@ mod tests {
         check_leaf_matches_hostname(&cert, "a.b.example.com", &mut result);
 
         assert!(
-            !result.errors.is_empty(),
+            !result.errors().is_empty(),
             "wildcard cert should NOT match multi-level subdomain"
         );
     }

@@ -23,5 +23,7 @@ fn wss_upgrade_public_echo() {
 
     // We don't assert strict success because the external service may be down or filtered.
     // The test mainly ensures no panics and basic flow works under live conditions.
-    assert!(!result.notes.is_empty() || !result.errors.is_empty() || !result.warnings.is_empty());
+    assert!(
+        !result.notes().is_empty() || !result.errors().is_empty() || !result.warnings().is_empty()
+    );
 }

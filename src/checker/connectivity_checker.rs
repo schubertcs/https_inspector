@@ -92,11 +92,11 @@ mod tests {
 
         let result = checker.check(&CheckContext { url: &url });
 
-        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors().len(), 1);
         assert!(
-            result.errors[0].contains("Connection refused"),
+            result.errors()[0].contains("Connection refused"),
             "root cause missing: {}",
-            result.errors[0]
+            result.errors()[0]
         );
     }
 
@@ -115,11 +115,11 @@ mod tests {
 
         let result = checker.check(&CheckContext { url: &url });
 
-        assert_eq!(result.notes.len(), 1, "notes: {:?}", result.notes);
+        assert_eq!(result.notes().len(), 1, "notes: {:?}", result.notes());
         assert!(
-            result.notes[0].starts_with("Connection check skipped"),
+            result.notes()[0].starts_with("Connection check skipped"),
             "got: {}",
-            result.notes[0]
+            result.notes()[0]
         );
     }
 }

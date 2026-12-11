@@ -92,7 +92,7 @@ mod tests {
         check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
         assert!(
-            result.warnings.is_empty(),
+            result.warnings().is_empty(),
             "Should not warn for cert valid beyond one month"
         );
     }
@@ -104,7 +104,7 @@ mod tests {
 
         check_cert_dates_now(&indexed(&[cert]), &mut result);
 
-        assert!(result.errors.is_empty());
+        assert!(result.errors().is_empty());
     }
 
     #[test]
@@ -123,7 +123,7 @@ mod tests {
         check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
         assert!(
-            !result.warnings.is_empty(),
+            !result.warnings().is_empty(),
             "Expected warning for cert expiring before one month"
         );
     }
@@ -137,11 +137,11 @@ mod tests {
 
         check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
-        assert_eq!(result.warnings.len(), 1);
+        assert_eq!(result.warnings().len(), 1);
         assert!(
-            result.warnings[0].starts_with("[0] Certificate expires within 30 days"),
+            result.warnings()[0].starts_with("[0] Certificate expires within 30 days"),
             "got: {}",
-            result.warnings[0]
+            result.warnings()[0]
         );
     }
 
@@ -155,12 +155,12 @@ mod tests {
         check_cert_dates_now(&indexed(std::slice::from_ref(&cert)), &mut result);
         check_cert_dates_in_one_month(&indexed(&[cert]), &mut result);
 
-        assert_eq!(result.errors.len(), 1, "errors: {:?}", result.errors);
-        assert!(result.errors[0].starts_with("[0] Certificate expired"));
+        assert_eq!(result.errors().len(), 1, "errors: {:?}", result.errors());
+        assert!(result.errors()[0].starts_with("[0] Certificate expired"));
         assert!(
-            result.warnings.is_empty(),
+            result.warnings().is_empty(),
             "warnings: {:?}",
-            result.warnings
+            result.warnings()
         );
     }
 
@@ -173,11 +173,11 @@ mod tests {
 
         check_cert_dates_now(&indexed(&[cert]), &mut result);
 
-        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors().len(), 1);
         assert!(
-            result.errors[0].starts_with("[0] Certificate is not yet valid"),
+            result.errors()[0].starts_with("[0] Certificate is not yet valid"),
             "got: {}",
-            result.errors[0]
+            result.errors()[0]
         );
     }
 }

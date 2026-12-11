@@ -147,7 +147,7 @@ impl Checker for WssChecker {
 
         // 5) Validate headers and subprotocols
         validate_headers(&headers, &sec_key_b64, &self.config.subprotocols, &mut out);
-        if !out.errors.is_empty() {
+        if out.has_errors() {
             return out;
         }
 

@@ -144,11 +144,11 @@ mod tests {
 
         let result = checker.check(&CheckContext { url: &url });
 
-        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors().len(), 1);
         assert!(
-            result.errors[0].contains("deprecated TLS version"),
+            result.errors()[0].contains("deprecated TLS version"),
             "got: {}",
-            result.errors[0]
+            result.errors()[0]
         );
     }
 
@@ -157,8 +157,8 @@ mod tests {
         let mut result = CheckResult::new("Test");
         evaluate_protocol_version("SSLv3", &mut result);
 
-        assert!(!result.errors.is_empty());
-        assert!(result.errors[0].contains("SSLv3"));
+        assert!(!result.errors().is_empty());
+        assert!(result.errors()[0].contains("SSLv3"));
     }
 
     #[test]
@@ -166,8 +166,8 @@ mod tests {
         let mut result = CheckResult::new("Test");
         evaluate_protocol_version("TLSv1", &mut result);
 
-        assert!(!result.errors.is_empty());
-        assert!(result.errors[0].contains("TLS 1.0"));
+        assert!(!result.errors().is_empty());
+        assert!(result.errors()[0].contains("TLS 1.0"));
     }
 
     #[test]
@@ -175,8 +175,8 @@ mod tests {
         let mut result = CheckResult::new("Test");
         evaluate_protocol_version("TLSv1.1", &mut result);
 
-        assert!(!result.errors.is_empty());
-        assert!(result.errors[0].contains("TLS 1.1"));
+        assert!(!result.errors().is_empty());
+        assert!(result.errors()[0].contains("TLS 1.1"));
     }
 
     #[test]
@@ -184,9 +184,9 @@ mod tests {
         let mut result = CheckResult::new("Test");
         evaluate_protocol_version("TLSv1.2", &mut result);
 
-        assert!(result.errors.is_empty());
-        assert!(!result.warnings.is_empty());
-        assert!(result.warnings[0].contains("TLS 1.2"));
+        assert!(result.errors().is_empty());
+        assert!(!result.warnings().is_empty());
+        assert!(result.warnings()[0].contains("TLS 1.2"));
     }
 
     #[test]
@@ -194,9 +194,9 @@ mod tests {
         let mut result = CheckResult::new("Test");
         evaluate_protocol_version("TLSv1.3", &mut result);
 
-        assert!(result.errors.is_empty());
-        assert!(result.warnings.is_empty());
-        assert!(!result.notes.is_empty());
+        assert!(result.errors().is_empty());
+        assert!(result.warnings().is_empty());
+        assert!(!result.notes().is_empty());
     }
 
     #[test]
@@ -204,9 +204,9 @@ mod tests {
         let mut result = CheckResult::new("Test");
         evaluate_protocol_version("UNSUPPORTED_OLD_PROTOCOL", &mut result);
 
-        assert!(!result.errors.is_empty());
-        assert!(result.errors[0].contains("deprecated TLS version"));
-        assert!(result.errors[0].contains("SSLv3, TLS 1.0, or TLS 1.1"));
+        assert!(!result.errors().is_empty());
+        assert!(result.errors()[0].contains("deprecated TLS version"));
+        assert!(result.errors()[0].contains("SSLv3, TLS 1.0, or TLS 1.1"));
     }
 
     #[test]

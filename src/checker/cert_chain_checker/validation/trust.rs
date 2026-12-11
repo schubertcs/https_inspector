@@ -83,12 +83,12 @@ mod tests {
         let _ = verify_chain_with_store(&[cert], &system_store().unwrap(), &mut result);
 
         assert!(
-            result.errors.iter().any(|e| e.contains("not trusted")),
+            result.errors().iter().any(|e| e.contains("not trusted")),
             "self-signed cert must not be trusted, got notes={:?} errors={:?}",
-            result.notes,
-            result.errors
+            result.notes(),
+            result.errors()
         );
-        assert!(!result.notes.iter().any(|n| n.contains("is trusted")));
+        assert!(!result.notes().iter().any(|n| n.contains("is trusted")));
     }
 
     #[test]
@@ -109,8 +109,8 @@ mod tests {
             &mut result,
         );
 
-        assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
-        assert!(result.notes.iter().any(|n| n.contains("is trusted")));
+        assert!(result.errors().is_empty(), "errors: {:?}", result.errors());
+        assert!(result.notes().iter().any(|n| n.contains("is trusted")));
     }
 
     #[test]
@@ -127,7 +127,7 @@ mod tests {
 
         let _ = verify_chain_with_store(&[leaf.cert], &store_with_root(&root.cert), &mut result);
 
-        assert!(result.errors.iter().any(|e| e.contains("not trusted")));
+        assert!(result.errors().iter().any(|e| e.contains("not trusted")));
     }
 
     #[test]
@@ -147,9 +147,9 @@ mod tests {
         let _ = verify_chain_with_store(&[leaf.cert], &store_with_root(&root.cert), &mut result);
 
         assert!(
-            result.errors.iter().any(|e| e.contains("expired")),
+            result.errors().iter().any(|e| e.contains("expired")),
             "errors: {:?}",
-            result.errors
+            result.errors()
         );
     }
 }
