@@ -1,5 +1,5 @@
 use super::{config::CertChainConfig, fetch, report, validation};
-use crate::checker::utils::anyhow_error_contains;
+use crate::checker::utils::{anyhow_error_contains, error_chain_to_string};
 use crate::types::{check_result::CheckResult, checker::Checker};
 
 pub struct CertChainChecker {
@@ -38,7 +38,10 @@ impl Checker for CertChainChecker {
                 }
 
                 // For other handshake failures, report as error
-                out.add_error(format!("TLS handshake failed: {e:?}"));
+                out.add_error(format!(
+                    "TLS handshake failed: {}",
+                    error_chain_to_string(e.as_ref())
+                ));
                 return out;
             }
         };

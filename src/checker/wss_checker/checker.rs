@@ -1,5 +1,6 @@
 use super::config::WssConfig;
 use crate::checker::net;
+use crate::checker::utils::error_chain_to_string;
 use crate::types::{check_result::CheckResult, checker::Checker};
 use anyhow::{Context, Result, anyhow};
 use base64::Engine as _;
@@ -99,7 +100,10 @@ impl Checker for WssChecker {
         };
         let stream = match net::connect(host, port, self.config.timeout) {
             Ok(s) => s,
-            Err(e) => return out.fail_with_error("TCP connect failed: ", &format!("{e:#}")),
+            Err(e) => {
+                return out
+                    .fail_with_error("TCP connect failed: ", &error_chain_to_string(e.as_ref()));
+            }
         };
         let mut tls = match tls_connect(&connector, host, stream) {
             Ok(s) => {

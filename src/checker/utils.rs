@@ -32,6 +32,23 @@ pub fn anyhow_error_contains(error: &anyhow::Error, pattern: &str) -> bool {
     error_chain_contains(error.as_ref(), pattern)
 }
 
+/// Renders an error and all of its sources on one line, separated by `: `.
+///
+/// Messages that merely repeat (or are contained in) the previous one are
+/// skipped, since OpenSSL and reqwest often wrap the same text several times.
+pub fn error_chain_to_string(error: &(dyn Error + 'static)) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current: Option<&(dyn Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        let msg = err.to_string();
+        if !parts.last().is_some_and(|prev| prev.contains(&msg)) {
+            parts.push(msg);
+        }
+        current = err.source();
+    }
+    parts.join(": ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +74,25 @@ mod tests {
             error.as_ref(),
             "unsupported protocol"
         ));
+    }
+
+    #[test]
+    fn test_error_chain_to_string_joins_sources() {
+        let error = anyhow!("connection refused").context("tcp connect");
+        assert_eq!(
+            error_chain_to_string(error.as_ref()),
+            "tcp connect: connection refused"
+        );
+    }
+
+    #[test]
+    fn test_error_chain_to_string_skips_repeated_messages() {
+        let error = anyhow!("alert protocol version")
+            .context("alert protocol version")
+            .context("handshake failed: alert protocol version");
+        assert_eq!(
+            error_chain_to_string(error.as_ref()),
+            "handshake failed: alert protocol version"
+        );
     }
 }

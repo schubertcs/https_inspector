@@ -1,5 +1,6 @@
 use super::config::ProtocolVersionConfig;
 use crate::checker::net;
+use crate::checker::utils::error_chain_to_string;
 use crate::types::{check_result::CheckResult, checker::Checker};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
 
@@ -32,7 +33,10 @@ impl Checker for ProtocolVersionChecker {
                 if let Some(inferred_version) = infer_old_protocol_from_error(&e) {
                     evaluate_protocol_version(&inferred_version, &mut out);
                 } else {
-                    out.add_error(format!("Failed to determine TLS protocol version: {e:?}"));
+                    out.add_error(format!(
+                        "Failed to determine TLS protocol version: {}",
+                        error_chain_to_string(e.as_ref())
+                    ));
                 }
             }
         }
