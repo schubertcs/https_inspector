@@ -12,18 +12,21 @@ pub fn check_leaf_matches_hostname(leaf: &X509Ref, hostname: &str, out: &mut Che
 fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
     let hostname = hostname.to_lowercase();
 
-    // 1. SAN entries take precedence
-    if let Some(san) = cert.subject_alt_names() {
-        for entry in san {
-            if let Some(dns) = entry.dnsname()
-                && dns_name_matches(dns, &hostname)
-            {
-                return true;
-            }
-        }
+    // 1. If the certificate has DNS SANs, only they are considered
+    //    (RFC 6125 section 6.4.4: the CN must not be used in that case)
+    let dns_sans: Vec<String> = cert
+        .subject_alt_names()
+        .map(|sans| {
+            sans.iter()
+                .filter_map(|entry| entry.dnsname().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !dns_sans.is_empty() {
+        return dns_sans.iter().any(|dns| dns_name_matches(dns, &hostname));
     }
 
-    // 2. If no SAN matches, fallback to CN
+    // 2. Without DNS SANs, fall back to the CN (legacy certificates)
     if let Some(cn) = cert
         .subject_name()
         .entries_by_nid(openssl::nid::Nid::COMMONNAME)
@@ -85,7 +88,9 @@ fn dns_name_matches(pattern: &str, hostname: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::checker::cert_chain_checker::test_utils::make_self_signed_cert_with_cn;
+    use crate::checker::cert_chain_checker::test_utils::{
+        Validity, make_ca, make_leaf, make_self_signed_cert_with_cn,
+    };
 
     #[test]
     fn test_exact_hostname_match() {
@@ -147,6 +152,36 @@ mod tests {
     fn test_wildcard_needs_at_least_two_labels() {
         assert!(!dns_name_matches("*.com", "example.com"));
         assert!(dns_name_matches("*.example.com", "www.example.com"));
+    }
+
+    #[test]
+    fn test_cn_ignored_when_dns_san_present() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "example.com", &["other.test"], Validity::CURRENT);
+        let mut result = CheckResult::new("test");
+
+        check_leaf_matches_hostname(&leaf.cert, "example.com", &mut result);
+
+        assert!(
+            !result.errors.is_empty(),
+            "CN must be ignored when the certificate has a DNS SAN"
+        );
+    }
+
+    #[test]
+    fn test_san_match_with_different_cn() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(
+            &ca,
+            "unrelated",
+            &["other.test", "example.com"],
+            Validity::CURRENT,
+        );
+        let mut result = CheckResult::new("test");
+
+        check_leaf_matches_hostname(&leaf.cert, "example.com", &mut result);
+
+        assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
     }
 
     #[test]
