@@ -30,19 +30,47 @@ pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Res
 
     let ssl_ref = ssl_stream.ssl();
 
-    // peer_certificate might be present
-    let mut certs = Vec::new();
-    if let Some(cert) = ssl_ref.peer_certificate() {
-        certs.push(cert.clone());
-    }
-    // peer_cert_chain returns Option<StackRef<X509>>
-    if let Some(chain) = ssl_ref.peer_cert_chain() {
-        for i in 0..chain.len() {
-            if let Some(c) = chain.get(i) {
-                certs.push(c.to_owned());
-            }
-        }
-    }
+    // On the client side, peer_cert_chain() already starts with the leaf
+    // certificate, so it must not be combined with peer_certificate().
+    let certs = match ssl_ref.peer_cert_chain() {
+        Some(chain) => chain.iter().map(ToOwned::to_owned).collect(),
+        None => ssl_ref.peer_certificate().into_iter().collect(),
+    };
 
     Ok(certs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checker::cert_chain_checker::test_utils::{
+        Validity, make_ca, make_intermediate, make_leaf,
+    };
+    use crate::checker::test_server::{respond_ok, spawn_tls_server};
+
+    #[test]
+    fn test_fetch_returns_served_chain_without_duplicates() {
+        let root = make_ca("Test Root");
+        let intermediate = make_intermediate(&root, "Test Intermediate");
+        let leaf = make_leaf(
+            &intermediate,
+            "localhost",
+            &["localhost"],
+            Validity::CURRENT,
+        );
+        let port = spawn_tls_server(
+            &[leaf.cert.clone(), intermediate.cert.clone()],
+            &leaf.key,
+            respond_ok,
+        );
+
+        let certs = fetch_cert_chain("127.0.0.1", port, Duration::from_secs(5)).unwrap();
+
+        let served = [
+            leaf.cert.to_der().unwrap(),
+            intermediate.cert.to_der().unwrap(),
+        ];
+        let fetched: Vec<_> = certs.iter().map(|c| c.to_der().unwrap()).collect();
+        assert_eq!(fetched, served, "expected exactly [leaf, intermediate]");
+    }
 }

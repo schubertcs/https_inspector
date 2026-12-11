@@ -1,5 +1,7 @@
 pub mod cert_chain_checker;
 pub mod connectivity_checker;
 pub mod protocol_version_checker;
+#[cfg(test)]
+pub(crate) mod test_server;
 mod utils;
 pub mod wss_checker;
