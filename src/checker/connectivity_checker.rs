@@ -49,7 +49,7 @@ impl Checker for ConnectionChecker {
                 // Check if the error is due to unsupported protocol
                 if is_unsupported_protocol_error(&e) {
                     out.add_note(
-                        "Certificate chain check skipped: Server requires an old/unsupported TLS version. \
+                        "Connection check skipped: Server requires an old/unsupported TLS version. \
                         See TLS Protocol Version check for details."
                     );
                     return out;
@@ -75,6 +75,9 @@ impl Checker for ConnectionChecker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
+    use crate::checker::test_server::{respond_ok, spawn_tls_server_with_max_version};
+    use openssl::ssl::SslVersion;
     use std::net::TcpListener;
     use url::Url;
 
@@ -94,6 +97,29 @@ mod tests {
             result.errors[0].contains("Connection refused"),
             "root cause missing: {}",
             result.errors[0]
+        );
+    }
+
+    #[test]
+    fn test_legacy_tls_note_refers_to_connection_check() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["localhost"], Validity::CURRENT);
+        let port = spawn_tls_server_with_max_version(
+            std::slice::from_ref(&leaf.cert),
+            &leaf.key,
+            Some(SslVersion::TLS1),
+            respond_ok,
+        );
+        let url = Url::parse(&format!("https://127.0.0.1:{port}/")).unwrap();
+        let checker = ConnectionChecker::new(ConnectionConfig::new(Duration::from_secs(5)));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert_eq!(result.notes.len(), 1, "notes: {:?}", result.notes);
+        assert!(
+            result.notes[0].starts_with("Connection check skipped"),
+            "got: {}",
+            result.notes[0]
         );
     }
 }
