@@ -95,11 +95,12 @@ fn evaluate_protocol_version(version_str: &str, out: &mut CheckResult) {
             );
         }
         "TLSv1.2" => {
-            out.add_warning(
-                "Server uses TLS 1.2. While acceptable for most use cases, TLS 1.3 is recommended \
-                for better security and performance.",
+            // TLS 1.2 is fine per Mozilla's "intermediate" profile and NIST
+            // SP 800-52r2, so it is informational rather than a warning.
+            out.add_note(
+                "Server uses TLS 1.2, which is secure. Enabling TLS 1.3 is recommended for \
+                better performance and security.",
             );
-            out.add_note(format!("Negotiated protocol version: {version_str}"));
         }
         "TLSv1.3" => {
             out.add_note(format!(
@@ -185,8 +186,13 @@ mod tests {
         evaluate_protocol_version("TLSv1.2", &mut result);
 
         assert!(result.errors().is_empty());
-        assert!(!result.warnings().is_empty());
-        assert!(result.warnings()[0].contains("TLS 1.2"));
+        assert!(result.warnings().is_empty(), "TLS 1.2 is not a problem");
+        assert_eq!(
+            result.notes(),
+            [
+                "Server uses TLS 1.2, which is secure. Enabling TLS 1.3 is recommended for better performance and security."
+            ]
+        );
     }
 
     #[test]
