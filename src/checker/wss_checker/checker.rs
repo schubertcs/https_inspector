@@ -6,6 +6,7 @@ use anyhow::{Context, Result, anyhow};
 use base64::Engine as _;
 use openssl::sha::sha1;
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+use openssl::x509::X509VerifyResult;
 use openssl::{rand, ssl};
 use std::fmt::Write as _;
 use std::io::{Read, Write};
@@ -112,6 +113,20 @@ impl Checker for WssChecker {
             }
             Err(e) => return out.fail_with_error("TLS handshake failed: ", &e),
         };
+
+        // The connection is not verified (so broken servers can be inspected),
+        // but OpenSSL still records the verification result including the
+        // hostname check. Query strings often carry credentials or tokens.
+        if ctx.url.query().is_some_and(|q| !q.is_empty()) {
+            let verify_result = tls.ssl().verify_result();
+            if verify_result != X509VerifyResult::OK {
+                out.add_warning(format!(
+                    "The URL query string is sent over a TLS connection whose certificate \
+                     could not be verified ({verify_result}). Do not use real credentials \
+                     or tokens in the URL until the certificate problem is fixed."
+                ));
+            }
+        }
 
         // 3) Send upgrade request
         let sec_key_b64 = match generate_sec_key_b64() {
@@ -320,8 +335,12 @@ mod tests {
     }
 
     fn run_check(port: u16, subprotocols: &[&str]) -> CheckResult {
-        let url = url::Url::parse(&format!("wss://127.0.0.1:{port}/chat?x=1")).unwrap();
-        let mut config = WssConfig::new(Duration::from_secs(5), "/chat?x=1");
+        run_check_path(port, "/chat?x=1", subprotocols)
+    }
+
+    fn run_check_path(port: u16, path: &str, subprotocols: &[&str]) -> CheckResult {
+        let url = url::Url::parse(&format!("wss://127.0.0.1:{port}{path}")).unwrap();
+        let mut config = WssConfig::new(Duration::from_secs(5), path);
         config.subprotocols = subprotocols.iter().map(ToString::to_string).collect();
         WssChecker::new(config).check(&CheckContext { url: &url })
     }
@@ -407,5 +426,35 @@ mod tests {
         assert!(!result.has_errors(), "errors: {:?}", result.errors());
         assert!(requests.lock().unwrap()[0].contains("Sec-WebSocket-Protocol: chat\r\n"));
         assert!(result.notes().contains(&"Negotiated subprotocol: chat"));
+    }
+
+    #[test]
+    fn test_warns_when_query_is_sent_over_unverified_tls() {
+        // The test server's certificate is issued by an unknown CA.
+        let (port, _) = spawn_ws_server("");
+
+        let result = run_check_path(port, "/chat?api_key=secret", &[]);
+
+        assert!(
+            result
+                .warnings()
+                .iter()
+                .any(|w| w.contains("query string") && w.contains("could not be verified")),
+            "warnings: {:?}",
+            result.warnings()
+        );
+    }
+
+    #[test]
+    fn test_no_query_warning_without_query() {
+        let (port, _) = spawn_ws_server("");
+
+        let result = run_check_path(port, "/chat", &[]);
+
+        assert!(
+            result.warnings().is_empty(),
+            "warnings: {:?}",
+            result.warnings()
+        );
     }
 }
