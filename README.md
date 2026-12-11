@@ -4,14 +4,15 @@ A command-line tool for diagnosing and inspecting HTTPS/TLS certificates and con
 
 ## Features
 
-- **Connectivity Check**: Verify basic HTTPS/TLS handshake success
-- **Certificate Chain Extraction**: Fetch and display the complete certificate chain from a server
-- **Certificate Date Validation**: Check if certificates are currently valid and warn about upcoming expiration
-- **Hostname Verification**: Validate that the leaf certificate matches the target hostname (including wildcard support)
+- **Connectivity Check**: Verify basic HTTPS/TLS handshake success and the HTTP status; redirects are reported, not followed
+- **Certificate Chain Extraction**: Fetch and display the certificate chain exactly as the server sends it
+- **Certificate Date Validation**: Check if certificates are currently valid and warn about expiration within 30 days
+- **Hostname Verification**: Validate that the leaf certificate matches the target hostname (DNS SANs with wildcard support, IP address SANs, CN only for certificates without DNS SANs)
 - **Chain Trust Verification**: Verify that the certificate chain is trusted against system root certificates
-- **TLS Protocol Version Check**: Determine the negotiated TLS version and flag deprecated versions
-- **WebSocket (WSS) Upgrade Check**: Perform an RFC 6455 WebSocket upgrade over TLS and validate response headers (`101`, `Upgrade`, `Connection`, `Sec-WebSocket-Accept`, optional subprotocol)
-- **Verbose Output**: Detailed certificate information including serial numbers, validity dates, and full X.509 details
+- **TLS Protocol Version Check**: Determine the negotiated TLS version and flag servers that only support deprecated versions (SSLv3, TLS 1.0, TLS 1.1)
+- **WebSocket (WSS) Upgrade Check**: Perform an RFC 6455 WebSocket upgrade over TLS and validate response headers (`101`, `Upgrade`, `Connection`, `Sec-WebSocket-Accept`, subprotocol)
+- **Verbose Output**: Detailed certificate information including serial numbers, validity dates, and full X.509 subject/issuer names
+- **Script friendly**: Exit status `1` if any check reports an error
 
 ## Installation
 
@@ -35,8 +36,9 @@ brew install openssl
 ### Build from Source
 
 ```bash
-git clone https://github.com/yourusername/https_inspector.git
-cd https_inspector cargo build --release
+git clone https://codeberg.org/christoph-schubert/https_inspector.git
+cd https_inspector
+cargo build --release
 ```
 
 The binary will be available at `target/release/https_inspector`.
@@ -51,23 +53,27 @@ The binary will be available at `target/release/https_inspector`.
 
 ### Basic Usage (WSS)
 
-Inspect a WebSocket endpoint (TLS):
+Inspect a WebSocket endpoint over TLS:
 
 ```bash
-./https_inspector wss://echo.websocket.events/
+./https_inspector wss://example.com/socket
 ```
+
+For `wss://` targets the TLS protocol version and certificate chain are checked as for HTTPS, followed by the WebSocket upgrade.
 
 Inspect a WebSocket endpoint with query parameters. Important: quote or escape `&` in shells like bash/zsh so it is not treated as a background operator:
 
 ```bash
 # Option 1: quote the whole URL
-./https_inspector 'wss://demo.piesocket.com/v3/channel_1?api_key=demo&notify_self'
+./https_inspector 'wss://example.com/socket?channel=1&notify_self'
 
 # Option 2: escape ampersand
-./https_inspector wss://demo.piesocket.com/v3/channel_1?api_key=demo\&notify_self
+./https_inspector wss://example.com/socket?channel=1\&notify_self
 ```
 
 Both commands run synchronously; if you see your shell prompt return immediately with a job like `[1] 12345`, it means the `&` was not quoted/escaped and your shell backgrounded the process.
+
+> **Note:** To be able to inspect misconfigured servers, the upgrade request is sent even if the server certificate cannot be verified. If the URL contains a query string, a warning is printed in that case. Do not put real credentials or tokens into the URL while the certificate problem persists.
 
 ### Specify Custom Timeout
 
@@ -83,63 +89,96 @@ Both commands run synchronously; if you see your shell prompt return immediately
 
 ### Examples
 
-Inspect a domain (with automatic `https://` prefix):
+Inspect a healthy domain (with automatic `https://` prefix):
 
 ```bash
-$ https_inspector example.com
+$ https_inspector badssl.com
 === Basic Connection ===
 NOTE: TLS Handshake was successful
 NOTE: HTTP status code: 200 OK
 
+=== TLS Protocol Version ===
+NOTE: Server uses TLS 1.2, which is secure. Enabling TLS 1.3 is recommended for better performance and security.
+
 === Certificate Chain ===
 NOTE: Extracted the following Certificate Chain:
- 0: C=US, ST=California, L=Los Angeles, O=Internet Corporation for Assigned Names and Numbers, CN=*.example.com ← C=US, O=DigiCert Inc, CN=DigiCert Global G3 TLS ECC SHA384 2020 CA1 (Jan 15 00:00:00 2025 GMT → Jan 15 23:59:59 2026 GMT)
- 1: C=US, ST=California, L=Los Angeles, O=Internet Corporation for Assigned Names and Numbers, CN=*.example.com ← C=US, O=DigiCert Inc, CN=DigiCert Global G3 TLS ECC SHA384 2020 CA1 (Jan 15 00:00:00 2025 GMT → Jan 15 23:59:59 2026 GMT)
- 2: C=US, O=DigiCert Inc, CN=DigiCert Global G3 TLS ECC SHA384 2020 CA1 ← C=US, O=DigiCert Inc, OU=www.digicert.com, CN=DigiCert Global Root G3 (Apr 14 00:00:00 2021 GMT → Apr 13 23:59:59 2031 GMT)
+ 0: CN=*.badssl.com ← C=US, O=Let's Encrypt, CN=YR2 (Dec  1 20:02:53 2026 GMT → Mar  1 20:02:52 2027 GMT)
+ 1: C=US, O=Let's Encrypt, CN=YR2 ← C=US, O=ISRG, CN=Root YR (Sep  3 00:00:00 2025 GMT → Sep  2 23:59:59 2028 GMT)
+ 2: C=US, O=ISRG, CN=Root YR ← C=US, O=Internet Security Research Group, CN=ISRG Root X1 (May 13 00:00:00 2026 GMT → Sep  2 23:59:59 2032 GMT)
 NOTE: Certificate chain is valid now
-NOTE: Certificate chain is valid in one month
-NOTE: Certificates chain is trusted
+NOTE: No certificate in the chain expires within the next 30 days
+NOTE: Certificate chain is trusted
+$ echo $?
+0
 ```
 
-With verbose output:
+Inspect a server with an expired certificate:
 
 ```bash
-$ https_inspector example.com --verbose
-=== Basic Connection ===
-NOTE: TLS Handshake was successful
-NOTE: HTTP status code: 200 OK
-
+$ https_inspector expired.badssl.com
+...
 === Certificate Chain ===
 NOTE: Extracted the following Certificate Chain:
- 0: Subject:  [countryName = "US", stateOrProvinceName = "California", localityName = "Los Angeles", organizationName = "Internet Corporation for Assigned Names and Numbers", commonName = "*.example.com"]
-    Issuer:   [countryName = "US", organizationName = "DigiCert Inc", commonName = "DigiCert Global G3 TLS ECC SHA384 2020 CA1"]
-    Valid:    Jan 15 00:00:00 2025 GMT to Jan 15 23:59:59 2026 GMT
-    Serial:   14416812407440461216471976375640436634
- 1: Subject:  [countryName = "US", stateOrProvinceName = "California", localityName = "Los Angeles", organizationName = "Internet Corporation for Assigned Names and Numbers", commonName = "*.example.com"]
-    Issuer:   [countryName = "US", organizationName = "DigiCert Inc", commonName = "DigiCert Global G3 TLS ECC SHA384 2020 CA1"]
-    Valid:    Jan 15 00:00:00 2025 GMT to Jan 15 23:59:59 2026 GMT
-    Serial:   14416812407440461216471976375640436634
- 2: Subject:  [countryName = "US", organizationName = "DigiCert Inc", commonName = "DigiCert Global G3 TLS ECC SHA384 2020 CA1"]
-    Issuer:   [countryName = "US", organizationName = "DigiCert Inc", organizationalUnitName = "www.digicert.com", commonName = "DigiCert Global Root G3"]
-    Valid:    Apr 14 00:00:00 2021 GMT to Apr 13 23:59:59 2031 GMT
-    Serial:   14626237344301700912191253757342652550
+ 0: OU=Domain Control Validated, OU=PositiveSSL Wildcard, CN=*.badssl.com ← C=GB, ST=Greater Manchester, L=Salford, O=COMODO CA Limited, CN=COMODO RSA Domain Validation Secure Server CA (Apr  9 00:00:00 2015 GMT → Apr 12 23:59:59 2015 GMT)
+ 1: C=GB, ST=Greater Manchester, L=Salford, O=COMODO CA Limited, CN=COMODO RSA Domain Validation Secure Server CA ← C=GB, ST=Greater Manchester, L=Salford, O=COMODO CA Limited, CN=COMODO RSA Certification Authority (Feb 12 00:00:00 2014 GMT → Feb 11 23:59:59 2029 GMT)
+ 2: C=GB, ST=Greater Manchester, L=Salford, O=COMODO CA Limited, CN=COMODO RSA Certification Authority ← C=SE, O=AddTrust AB, OU=AddTrust External TTP Network, CN=AddTrust External CA Root (May 30 10:48:38 2000 GMT → May 30 10:48:38 2020 GMT)
+ERROR: [0] Certificate expired (not_after = Apr 12 23:59:59 2015 GMT)
+ERROR: [2] Certificate expired (not_after = May 30 10:48:38 2020 GMT)
+ERROR: Certificate chain is not trusted: certificate has expired
+$ echo $?
+1
+```
+
+With verbose output, the certificate chain is shown in detail:
+
+```bash
+$ https_inspector badssl.com --verbose
+...
+=== Certificate Chain ===
+NOTE: Extracted the following Certificate Chain:
+ 0: Subject:  [commonName = "*.badssl.com"]
+    Issuer:   [countryName = "US", organizationName = "Let's Encrypt", commonName = "YR2"]
+    Valid:    Dec  1 20:02:53 2026 GMT to Mar  1 20:02:52 2027 GMT
+    Serial:   515654267566446028717121205730112032093434
+ 1: Subject:  [countryName = "US", organizationName = "Let's Encrypt", commonName = "YR2"]
+    Issuer:   [countryName = "US", organizationName = "ISRG", commonName = "Root YR"]
+    Valid:    Sep  3 00:00:00 2025 GMT to Sep  2 23:59:59 2028 GMT
+    Serial:   104661869709039935805224238423219745561
+ 2: Subject:  [countryName = "US", organizationName = "ISRG", commonName = "Root YR"]
+    Issuer:   [countryName = "US", organizationName = "Internet Security Research Group", commonName = "ISRG Root X1"]
+    Valid:    May 13 00:00:00 2026 GMT to Sep  2 23:59:59 2032 GMT
+    Serial:   322064809926559212792997219556942571935
 NOTE: Certificate chain is valid now
-NOTE: Certificate chain is valid in one month
-NOTE: Certificates chain is trusted
+NOTE: No certificate in the chain expires within the next 30 days
+NOTE: Certificate chain is trusted
 ```
 
 ### Supported URL schemes
 
-- `https://` uses the HTTPS checkers (connectivity, TLS version, certificate chain)
-- `wss://` uses the WebSocket (WSS) upgrade checker
+- `https://` runs the connectivity, TLS protocol version and certificate chain checks
+- `wss://` runs the TLS protocol version and certificate chain checks, followed by the WebSocket upgrade check
 - The plaintext schemes `http://` and `ws://` are rejected, since there is no TLS to inspect
 - Any other scheme is rejected as unsupported with a clear error
 
-If you pass a bare host like `example.com`, it is normalized to `https://example.com/`.
+If you pass a bare host like `example.com` or `example.com:8443`, it is normalized to `https://example.com/` or `https://example.com:8443/`.
 
-### Integration tests for WSS (optional/live)
+### Exit status
 
-There is an optional integration test that reaches a public WebSocket echo service. It is disabled by default to avoid flakiness. To run it:
+| Status | Meaning |
+|--------|---------|
+| `0` | All checks ran without errors (warnings may be present) |
+| `1` | At least one check reported an error, or the target could not be parsed |
+| `2` | Invalid command-line arguments |
+
+### Tests
+
+```bash
+cargo test
+```
+
+The tests run offline: TLS and WebSocket behaviour is tested against in-process servers with generated certificates.
+
+There is an additional, optional integration test that performs a WebSocket upgrade against a public echo service. It is disabled by default because it needs network access and depends on that service being available. To run it:
 
 ```bash
 cargo test --features wss_integration --test wss_integration
@@ -149,33 +188,41 @@ cargo test --features wss_integration --test wss_integration
 
 ### Messages
 
-- **ERROR**: Critical issue that needs attention (e.g., hostname mismatch, expired certificate)
-- **WARN**: Warning about upcoming issues (e.g., certificate expires within 30 days)
-- **NOTE**: Informational message (e.g., certificate is currently valid)
+Messages are printed in the order in which each check produced them.
+
+- **ERROR**: Critical issue that needs attention (e.g., hostname mismatch, expired certificate, untrusted chain)
+- **WARN**: Warning about upcoming or potential issues (e.g., certificate expires within 30 days, redirect to plaintext HTTP)
+- **NOTE**: Informational message (e.g., certificate is currently valid, negotiated TLS version)
+
+Text received from the server (e.g. certificate names) is printed with control characters escaped, so a server cannot inject terminal escape sequences.
 
 ### Common Issues
 
 | Issue | Cause | Solution |
 |-------|-------|----------|
 | `TLS handshake failed` | Server not accepting TLS connections | Check host and port, verify firewall |
-| `Leaf certificate does not match hostname` | Certificate CN/SAN doesn't match target | Check certificate is deployed correctly |
+| `Leaf certificate does not match hostname` | Certificate SANs don't match the target | Check certificate is deployed correctly |
 | `Certificate expired` | Certificate validity period has ended | Renew certificate on server |
-| `Certificates chain is not trusted` | Chain doesn't validate against root CAs | Install intermediate certs or update system CA bundle |
+| `Certificate chain is not trusted: unable to get local issuer certificate` | Server does not send the intermediate certificates | Configure the server to send the full chain |
+| `Certificate chain is not trusted: self-signed certificate` | Certificate is not issued by a trusted CA | Use a certificate from a trusted CA, or install your private root CA |
+| `Server requires a deprecated TLS version` | Server only supports SSLv3/TLS 1.0/TLS 1.1 | Enable TLS 1.2 and TLS 1.3 on the server |
 
 ## Troubleshooting
 
 ### Certificate verification fails
-If you get trust errors on systems with custom CA bundles:
+Trust is verified against the CA certificates configured for OpenSSL. If you get trust errors although the certificate is valid:
 - Ensure your system CA certificates are up-to-date
-- On macOS, check Security.framework integration
 - On Linux, verify `/etc/ssl/certs/ca-certificates.crt` exists
+- On macOS, the system keychain is not used. Point OpenSSL to a CA bundle, e.g. `SSL_CERT_FILE=$(brew --prefix)/etc/openssl@3/cert.pem`
+- For a private CA, set `SSL_CERT_FILE` or `SSL_CERT_DIR` to include it
 
 ### Connection timeouts
 - Increase the timeout with `--timeout <seconds>`
 - Check network connectivity: `ping example.com`
-- Verify port 443 is accessible: `telnet example.com 443`
+- Verify port 443 is accessible: `nc -vz example.com 443`
 
-### Hostname mismatch warnings
+### Hostname mismatch errors
 - Verify you're connecting to the correct hostname
 - Check for typos in the URL
-- Some servers may have certificates for alternative hostnames (check SANs with `--verbose`)
+- List the names the certificate is valid for:
+  `openssl s_client -connect example.com:443 -servername example.com </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName`
