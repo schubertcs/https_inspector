@@ -42,8 +42,7 @@ fn main() -> anyhow::Result<ExitCode> {
         "wss" | "ws" => run_wss_checks(&url, timeout, &mut results),
         // Explicit HTTP(S) schemes
         "https" | "http" => run_https_checks(&url, timeout, args.verbose, &mut results),
-        // Any other scheme is unsupported for now
-        other => anyhow::bail!("Unsupported URL scheme: {other}"),
+        other => unreachable!("scheme {other} is rejected by normalize_url"),
     }
 
     for r in &results {
@@ -68,18 +67,22 @@ fn exit_status(results: &[CheckResult]) -> u8 {
     u8::from(results.iter().any(|r| !r.errors.is_empty()))
 }
 
-// Normalize target to URL
-// If user passed "example.org" we build https://example.org/
+const SUPPORTED_SCHEMES: [&str; 4] = ["https", "http", "wss", "ws"];
+
+/// Normalizes the target to a URL.
+///
+/// Targets without a scheme (`example.org`, `example.org:8443`) get
+/// `https://` prepended. Targets with any other scheme than the supported
+/// ones are rejected.
 fn normalize_url(target: &str) -> anyhow::Result<Url> {
-    let url = if target.starts_with("http://")
-        || target.starts_with("https://")
-        || target.starts_with("wss://")
-        || target.starts_with("ws://")
-    {
+    let url = if target.contains("://") {
         Url::parse(target)?
     } else {
         Url::parse(&format!("https://{target}"))?
     };
+    if !SUPPORTED_SCHEMES.contains(&url.scheme()) {
+        anyhow::bail!("Unsupported URL scheme: {}", url.scheme());
+    }
     Ok(url)
 }
 
@@ -158,6 +161,24 @@ mod tests {
     fn test_normalize_url_without_scheme() {
         let res = normalize_url("example.com").unwrap();
         assert_eq!(res.as_str(), "https://example.com/");
+    }
+
+    #[test]
+    fn test_normalize_url_rejects_unsupported_scheme() {
+        let err = normalize_url("ftp://localhost").unwrap_err();
+        assert_eq!(err.to_string(), "Unsupported URL scheme: ftp");
+    }
+
+    #[test]
+    fn test_normalize_url_scheme_is_case_insensitive() {
+        let res = normalize_url("HTTPS://example.com").unwrap();
+        assert_eq!(res.as_str(), "https://example.com/");
+    }
+
+    #[test]
+    fn test_normalize_url_host_with_port_without_scheme() {
+        let res = normalize_url("example.com:8443").unwrap();
+        assert_eq!(res.as_str(), "https://example.com:8443/");
     }
 
     #[test]
