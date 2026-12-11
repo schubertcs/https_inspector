@@ -6,7 +6,9 @@ use https_inspector::checker::protocol_version_checker::{
     ProtocolVersionChecker, ProtocolVersionConfig,
 };
 use https_inspector::checker::wss_checker::{WssChecker, WssConfig};
+use https_inspector::types::check_result::CheckResult;
 use https_inspector::types::checker::{CheckContext, Checker};
+use std::process::ExitCode;
 use std::time::Duration;
 use url::Url;
 
@@ -26,7 +28,7 @@ struct Args {
     verbose: bool,
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<ExitCode> {
     let args = Args::parse();
 
     let timeout = Duration::from_secs(args.timeout);
@@ -44,21 +46,26 @@ fn main() -> anyhow::Result<()> {
         other => anyhow::bail!("Unsupported URL scheme: {other}"),
     }
 
-    for r in results {
+    for r in &results {
         println!("=== {} ===", r.name);
-        for e in r.errors {
+        for e in &r.errors {
             println!("ERROR: {e}");
         }
-        for w in r.warnings {
+        for w in &r.warnings {
             println!("WARN: {w}");
         }
-        for n in r.notes {
+        for n in &r.notes {
             println!("NOTE: {n}");
         }
         println!();
     }
 
-    Ok(())
+    Ok(ExitCode::from(exit_status(&results)))
+}
+
+/// Process exit status: 0 if no check reported an error, 1 otherwise.
+fn exit_status(results: &[CheckResult]) -> u8 {
+    u8::from(results.iter().any(|r| !r.errors.is_empty()))
 }
 
 // Normalize target to URL
@@ -76,11 +83,7 @@ fn normalize_url(target: &str) -> anyhow::Result<Url> {
     Ok(url)
 }
 
-fn run_wss_checks(
-    url: &Url,
-    timeout: Duration,
-    results: &mut Vec<https_inspector::types::check_result::CheckResult>,
-) {
+fn run_wss_checks(url: &Url, timeout: Duration, results: &mut Vec<CheckResult>) {
     // Build path including query if present
     let mut path = url.path().to_string();
     if path.is_empty() {
@@ -99,12 +102,7 @@ fn run_wss_checks(
     results.push(checker.check(&ctx));
 }
 
-fn run_https_checks(
-    url: &Url,
-    timeout: Duration,
-    verbose: bool,
-    results: &mut Vec<https_inspector::types::check_result::CheckResult>,
-) {
+fn run_https_checks(url: &Url, timeout: Duration, verbose: bool, results: &mut Vec<CheckResult>) {
     let checkers: Vec<Box<dyn Checker>> = vec![
         Box::new(ConnectionChecker::new(ConnectionConfig::new(timeout))),
         Box::new(ProtocolVersionChecker::new(ProtocolVersionConfig::new(
@@ -126,6 +124,29 @@ fn run_https_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn result_with(errors: &[&str], warnings: &[&str]) -> CheckResult {
+        let mut r = CheckResult::new("test");
+        for e in errors {
+            r.add_error(*e);
+        }
+        for w in warnings {
+            r.add_warning(*w);
+        }
+        r
+    }
+
+    #[test]
+    fn test_exit_status_success_without_errors() {
+        let results = [result_with(&[], &["just a warning"])];
+        assert_eq!(exit_status(&results), 0);
+    }
+
+    #[test]
+    fn test_exit_status_failure_with_errors() {
+        let results = [result_with(&[], &[]), result_with(&["broken"], &[])];
+        assert_eq!(exit_status(&results), 1);
+    }
 
     #[test]
     fn test_normalize_url_with_scheme() {
