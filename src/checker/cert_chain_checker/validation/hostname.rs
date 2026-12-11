@@ -1,5 +1,6 @@
 use crate::types::check_result::CheckResult;
 use openssl::x509::X509Ref;
+use std::net::IpAddr;
 
 pub fn check_leaf_matches_hostname(leaf: &X509Ref, hostname: &str, out: &mut CheckResult) {
     if !leaf_matches_hostname(leaf, hostname) {
@@ -11,6 +12,16 @@ pub fn check_leaf_matches_hostname(leaf: &X509Ref, hostname: &str, out: &mut Che
 
 fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
     let hostname = hostname.to_lowercase();
+
+    // IP address targets (IPv6 hosts come bracketed from the URL) are only
+    // matched against IP SANs, never against DNS SANs or the CN
+    let ip_candidate = hostname
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(&hostname);
+    if let Ok(ip) = ip_candidate.parse::<IpAddr>() {
+        return ip_san_matches(cert, ip);
+    }
 
     // 1. If the certificate has DNS SANs, only they are considered
     //    (RFC 6125 section 6.4.4: the CN must not be used in that case)
@@ -38,6 +49,18 @@ fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
     }
 
     false
+}
+
+fn ip_san_matches(cert: &X509Ref, ip: IpAddr) -> bool {
+    let expected: Vec<u8> = match ip {
+        IpAddr::V4(v4) => v4.octets().to_vec(),
+        IpAddr::V6(v6) => v6.octets().to_vec(),
+    };
+    cert.subject_alt_names().is_some_and(|sans| {
+        sans.iter()
+            .filter_map(|entry| entry.ipaddress())
+            .any(|bytes| bytes == expected.as_slice())
+    })
 }
 
 /// Performs RFC 6125-compliant DNS name matching for certificates.
@@ -182,6 +205,34 @@ mod tests {
         check_leaf_matches_hostname(&leaf.cert, "example.com", &mut result);
 
         assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
+    }
+
+    #[test]
+    fn test_ip_san_matches_ip_target() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "server", &["127.0.0.1", "::1"], Validity::CURRENT);
+
+        for host in ["127.0.0.1", "[::1]"] {
+            let mut result = CheckResult::new("test");
+            check_leaf_matches_hostname(&leaf.cert, host, &mut result);
+            assert!(result.errors.is_empty(), "{host}: {:?}", result.errors);
+        }
+    }
+
+    #[test]
+    fn test_ip_target_does_not_match_other_ip_or_dns_name() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(
+            &ca,
+            "127.0.0.2",
+            &["127.0.0.2", "10.0.0.1"],
+            Validity::CURRENT,
+        );
+        let mut result = CheckResult::new("test");
+
+        check_leaf_matches_hostname(&leaf.cert, "127.0.0.1", &mut result);
+
+        assert!(!result.errors.is_empty());
     }
 
     #[test]
