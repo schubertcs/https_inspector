@@ -19,12 +19,31 @@ pub fn spawn_tls_server(
     spawn_tls_server_with_max_version(chain, key, None, handler)
 }
 
+/// Like [`spawn_tls_server`], but listening on the IPv6 loopback `[::1]`.
+pub fn spawn_tls_server_ipv6(
+    chain: &[X509],
+    key: &PKeyRef<Private>,
+    handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
+) -> u16 {
+    spawn(chain, key, None, "[::1]:0", handler)
+}
+
 /// Like [`spawn_tls_server`], but limits the server to `max_version`
 /// (e.g. TLS 1.0) to simulate legacy servers.
 pub fn spawn_tls_server_with_max_version(
     chain: &[X509],
     key: &PKeyRef<Private>,
     max_version: Option<SslVersion>,
+    handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
+) -> u16 {
+    spawn(chain, key, max_version, "127.0.0.1:0", handler)
+}
+
+fn spawn(
+    chain: &[X509],
+    key: &PKeyRef<Private>,
+    max_version: Option<SslVersion>,
+    bind_addr: &str,
     handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
 ) -> u16 {
     let mut builder = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
@@ -41,7 +60,7 @@ pub fn spawn_tls_server_with_max_version(
     builder.set_private_key(key).unwrap();
     let acceptor = builder.build();
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind(bind_addr).unwrap();
     let port = listener.local_addr().unwrap().port();
 
     thread::spawn(move || {

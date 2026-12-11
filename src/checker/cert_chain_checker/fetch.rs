@@ -39,7 +39,7 @@ mod tests {
     use crate::checker::cert_chain_checker::test_utils::{
         Validity, make_ca, make_intermediate, make_leaf,
     };
-    use crate::checker::test_server::{respond_ok, spawn_tls_server};
+    use crate::checker::test_server::{respond_ok, spawn_tls_server, spawn_tls_server_ipv6};
 
     #[test]
     fn test_fetch_returns_served_chain_without_duplicates() {
@@ -65,5 +65,17 @@ mod tests {
         ];
         let fetched: Vec<_> = certs.iter().map(|c| c.to_der().unwrap()).collect();
         assert_eq!(fetched, served, "expected exactly [leaf, intermediate]");
+    }
+
+    #[test]
+    fn test_fetch_from_ipv6_literal_host() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["::1"], Validity::CURRENT);
+        let port = spawn_tls_server_ipv6(std::slice::from_ref(&leaf.cert), &leaf.key, respond_ok);
+
+        // url::Url::host_str() returns IPv6 literals in brackets
+        let certs = fetch_cert_chain("[::1]", port, Duration::from_secs(5));
+
+        assert!(certs.is_ok(), "{:#}", certs.unwrap_err());
     }
 }
