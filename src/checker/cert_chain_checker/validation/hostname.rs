@@ -60,28 +60,22 @@ fn dns_name_matches(pattern: &str, hostname: &str) -> bool {
             return false;
         }
 
-        // Wildcard cannot be followed by another wildcard
-        if rest.starts_with('*') {
+        // Only a single, left-most wildcard is allowed
+        if rest.contains('*') {
             return false;
         }
 
-        // The suffix must match
-        if !hostname.ends_with(rest) {
+        // The hostname must end with `.<rest>`, i.e. the suffix has to start at a
+        // label boundary (`*.example.com` must not match `evilexample.com`)
+        let Some(label) = hostname
+            .strip_suffix(rest)
+            .and_then(|prefix| prefix.strip_suffix('.'))
+        else {
             return false;
-        }
+        };
 
-        // The hostname must be longer than the suffix by at least 2 characters
-        // (at least 1 for the wildcard label + 1 for the dot separator)
-        if hostname.len() <= rest.len() + 1 {
-            return false;
-        }
-
-        // The hostname must have exactly one more label than the pattern
-        // e.g., `*.example.com` (2 labels) should match `www.example.com` (3 labels)
-        let prefix = &hostname[..hostname.len() - rest.len() - 1];
-
-        // The wildcard replaces exactly one label (no dots in the substituted part)
-        return !prefix.contains('.');
+        // The wildcard replaces exactly one non-empty label
+        return !label.is_empty() && !label.contains('.');
     }
 
     false
@@ -140,6 +134,12 @@ mod tests {
     #[test]
     fn test_multiple_wildcards_invalid() {
         assert!(!dns_name_matches("*.*.example.com", "a.b.example.com"));
+    }
+
+    #[test]
+    fn test_wildcard_requires_dot_before_suffix() {
+        assert!(!dns_name_matches("*.example.com", "evilexample.com"));
+        assert!(!dns_name_matches("*.example.com", "www.evilexample.com"));
     }
 
     #[test]
