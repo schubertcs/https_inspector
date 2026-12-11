@@ -25,7 +25,7 @@ pub fn format_cert_chain(certs: &[X509], verbose: bool) -> String {
                 cert.not_after(),
                 cert.serial_number()
                     .to_bn()
-                    .expect("could not get serial number")
+                    .map_or_else(|_| "?".to_string(), |bn| bn.to_string())
             );
         } else {
             let _ = write!(out, "{subject} ← {issuer} ({nb} → {na})");
