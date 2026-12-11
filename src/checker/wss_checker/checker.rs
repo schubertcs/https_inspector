@@ -263,20 +263,25 @@ fn validate_headers(
         out.add_error("Missing or invalid Sec-WebSocket-Accept header");
     }
 
-    if !requested_subprotocols.is_empty() {
-        match &selected_subprotocol {
-            Some(sel) => {
-                if requested_subprotocols
-                    .iter()
-                    .any(|p| p.eq_ignore_ascii_case(sel))
-                {
-                    out.add_note(format!("Negotiated subprotocol: {sel}"));
-                } else {
-                    out.add_warning(format!("Server selected unexpected subprotocol: {sel}"));
-                }
-            }
-            None => out.add_warning("Server did not select a subprotocol"),
+    // RFC 6455 4.1: the client must fail the connection if the server selects
+    // a subprotocol that was not requested (including when none was requested).
+    match &selected_subprotocol {
+        Some(sel)
+            if requested_subprotocols
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(sel)) =>
+        {
+            out.add_note(format!("Negotiated subprotocol: {sel}"));
         }
+        Some(sel) => {
+            out.add_error(format!(
+                "Server selected a subprotocol that was not requested: {sel}"
+            ));
+        }
+        None if !requested_subprotocols.is_empty() => {
+            out.add_warning("Server did not select a subprotocol");
+        }
+        None => {}
     }
 }
 
@@ -375,5 +380,32 @@ mod tests {
                 .any(|(k, v)| k == "upgrade" && v == "websocket")
         );
         assert!(headers.iter().any(|(k, _)| k == "sec-websocket-accept"));
+    }
+
+    #[test]
+    fn test_unrequested_subprotocol_is_an_error() {
+        let (port, _) = spawn_ws_server("Sec-WebSocket-Protocol: chat\r\n");
+
+        let result = run_check(port, &[]);
+
+        assert!(
+            result
+                .errors()
+                .iter()
+                .any(|e| e.contains("subprotocol") && e.contains("chat")),
+            "errors: {:?}",
+            result.errors()
+        );
+    }
+
+    #[test]
+    fn test_requested_subprotocol_is_accepted() {
+        let (port, requests) = spawn_ws_server("Sec-WebSocket-Protocol: chat\r\n");
+
+        let result = run_check(port, &["chat"]);
+
+        assert!(!result.has_errors(), "errors: {:?}", result.errors());
+        assert!(requests.lock().unwrap()[0].contains("Sec-WebSocket-Protocol: chat\r\n"));
+        assert!(result.notes().contains(&"Negotiated subprotocol: chat"));
     }
 }
