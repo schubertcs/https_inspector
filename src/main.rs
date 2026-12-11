@@ -8,6 +8,7 @@ use https_inspector::checker::protocol_version_checker::{
 use https_inspector::checker::wss_checker::{WssChecker, WssConfig};
 use https_inspector::types::check_result::CheckResult;
 use https_inspector::types::checker::{CheckContext, Checker};
+use https_inspector::types::text::escape_control_chars;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -56,7 +57,8 @@ fn render(results: &[CheckResult]) -> String {
     for r in results {
         let _ = writeln!(out, "=== {} ===", r.name);
         for m in r.messages() {
-            let _ = writeln!(out, "{}: {}", m.severity.label(), m.text);
+            let text = escape_control_chars(&m.text, true);
+            let _ = writeln!(out, "{}: {text}", m.severity.label());
         }
         out.push('\n');
     }
@@ -160,6 +162,17 @@ mod tests {
         assert_eq!(
             render(&[r]),
             "=== Basic Connection ===\nNOTE: TLS Handshake was successful\nERROR: Unexpected HTTP status code: 500\n\n"
+        );
+    }
+
+    #[test]
+    fn test_render_escapes_control_characters() {
+        let mut r = CheckResult::new("Check");
+        r.add_note("evil \u{1b}[31mred\u{1b}[0m\u{7} text\nsecond line");
+
+        assert_eq!(
+            render(&[r]),
+            "=== Check ===\nNOTE: evil \\u{1b}[31mred\\u{1b}[0m\\u{7} text\nsecond line\n\n"
         );
     }
 

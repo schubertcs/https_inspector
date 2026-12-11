@@ -1,3 +1,4 @@
+use crate::types::text::escape_control_chars;
 use openssl::x509::{X509, X509NameRef};
 use std::fmt::Write as _;
 
@@ -42,7 +43,7 @@ fn x509_name_to_string(name: &X509NameRef) -> String {
                 .data()
                 .as_utf8()
                 .map_or("?".to_string(), |s| s.to_string());
-            format!("{key}={val}")
+            format!("{key}={}", escape_control_chars(&val, false))
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -80,5 +81,28 @@ mod tests {
 
         let out = x509_name_to_string(&name);
         assert_eq!(out, "CN=example.com");
+    }
+
+    #[test]
+    fn test_x509_name_to_string_escapes_control_characters() {
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("O", "\u{1b}[31mEvil\nERROR: fake")
+            .unwrap();
+        let name = name.build();
+
+        let out = x509_name_to_string(&name);
+        assert_eq!(out, "O=\\u{1b}[31mEvil\\nERROR: fake");
+    }
+
+    #[test]
+    fn test_verbose_output_contains_no_raw_control_characters() {
+        let ca = crate::checker::cert_chain_checker::test_utils::make_ca("\u{1b}[31mEvil\nCA");
+
+        let out = format_cert_chain(&[ca.cert], true);
+
+        assert!(
+            !out.contains('\u{1b}') && !out.contains("\nCA"),
+            "raw control characters in: {out:?}"
+        );
     }
 }
