@@ -37,13 +37,7 @@ fn main() -> anyhow::Result<ExitCode> {
 
     let url = normalize_url(&args.target)?;
 
-    let mut results = Vec::new();
-
-    match url.scheme() {
-        "wss" => run_wss_checks(&url, timeout, &mut results),
-        "https" => run_https_checks(&url, timeout, args.verbose, &mut results),
-        other => unreachable!("scheme {other} is rejected by normalize_url"),
-    }
+    let results = run_checks(&url, timeout, args.verbose);
 
     print!("{}", render(&results));
 
@@ -100,7 +94,18 @@ fn normalize_url(target: &str) -> anyhow::Result<Url> {
     Ok(url)
 }
 
-fn run_wss_checks(url: &Url, timeout: Duration, results: &mut Vec<CheckResult>) {
+/// Runs all checks applicable to the URL's scheme.
+fn run_checks(url: &Url, timeout: Duration, verbose: bool) -> Vec<CheckResult> {
+    let mut results = Vec::new();
+    match url.scheme() {
+        "wss" => run_wss_checks(url, timeout, verbose, &mut results),
+        "https" => run_https_checks(url, timeout, verbose, &mut results),
+        other => unreachable!("scheme {other} is rejected by normalize_url"),
+    }
+    results
+}
+
+fn run_wss_checks(url: &Url, timeout: Duration, verbose: bool, results: &mut Vec<CheckResult>) {
     // Build path including query if present
     let mut path = url.path().to_string();
     if path.is_empty() {
@@ -113,10 +118,20 @@ fn run_wss_checks(url: &Url, timeout: Duration, results: &mut Vec<CheckResult>) 
         path.push_str(q);
     }
 
-    let wss_cfg = WssConfig::new(timeout, path);
-    let checker = WssChecker::new(wss_cfg);
+    // The TLS layer of a WebSocket endpoint is inspected like for HTTPS; the
+    // plain HTTP request of the connectivity check is replaced by the upgrade.
+    let checkers: Vec<Box<dyn Checker>> = vec![
+        Box::new(ProtocolVersionChecker::new(ProtocolVersionConfig::new(
+            timeout,
+        ))),
+        Box::new(CertChainChecker::new(CertChainConfig::new(
+            timeout, verbose,
+        ))),
+        Box::new(WssChecker::new(WssConfig::new(timeout, path))),
+    ];
+
     let ctx = CheckContext { url };
-    results.push(checker.check(&ctx));
+    results.extend(checkers.iter().map(|checker| checker.check(&ctx)));
 }
 
 fn run_https_checks(url: &Url, timeout: Duration, verbose: bool, results: &mut Vec<CheckResult>) {
@@ -173,6 +188,45 @@ mod tests {
         assert_eq!(
             render(&[r]),
             "=== Check ===\nNOTE: evil \\u{1b}[31mred\\u{1b}[0m\\u{7} text\nsecond line\n\n"
+        );
+    }
+
+    fn closed_port() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    }
+
+    fn check_names(target: &str) -> Vec<&'static str> {
+        let url = normalize_url(target).unwrap();
+        run_checks(&url, Duration::from_secs(1), false)
+            .iter()
+            .map(|r| r.name)
+            .collect()
+    }
+
+    #[test]
+    fn test_https_runs_connection_protocol_and_chain_checks() {
+        let names = check_names(&format!("https://127.0.0.1:{}/", closed_port()));
+        assert_eq!(
+            names,
+            [
+                "Basic Connection",
+                "TLS Protocol Version",
+                "Certificate Chain"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_wss_runs_protocol_chain_and_upgrade_checks() {
+        let names = check_names(&format!("wss://127.0.0.1:{}/", closed_port()));
+        assert_eq!(
+            names,
+            [
+                "TLS Protocol Version",
+                "Certificate Chain",
+                "WebSocket (WSS) Connection"
+            ]
         );
     }
 
