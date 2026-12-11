@@ -17,9 +17,8 @@ impl Checker for ProtocolVersionChecker {
     fn check(&self, ctx: &crate::types::checker::CheckContext) -> CheckResult {
         let mut out = CheckResult::new("TLS Protocol Version");
 
-        let host = match ctx.url.host_str() {
-            Some(h) => h,
-            None => return out.fail_with_message("URL has no host"),
+        let Some(host) = ctx.url.host_str() else {
+            return out.fail_with_message("URL has no host");
         };
 
         let port = ctx.url.port().unwrap_or(443);
@@ -51,7 +50,7 @@ fn detect_protocol_version(
     builder.set_verify(SslVerifyMode::NONE);
     let connector = builder.build();
 
-    let addr = format!("{}:{}", host, port);
+    let addr = format!("{host}:{port}");
     let socket_addr = &addr
         .to_socket_addrs()?
         .next()

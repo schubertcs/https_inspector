@@ -32,8 +32,8 @@ impl CheckResult {
         self
     }
 
-    pub fn fail_with_error<E: ToString>(mut self, prefix: &str, err: E) -> Self {
-        self.errors.push(format!("{}{}", prefix, err.to_string()));
+    pub fn fail_with_error<E: std::fmt::Display + ?Sized>(mut self, prefix: &str, err: &E) -> Self {
+        self.errors.push(format!("{prefix}{err}"));
         self
     }
 }

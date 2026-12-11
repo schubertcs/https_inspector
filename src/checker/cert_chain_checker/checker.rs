@@ -16,9 +16,8 @@ impl Checker for CertChainChecker {
     fn check(&self, ctx: &crate::types::checker::CheckContext) -> CheckResult {
         let mut out = CheckResult::new("Certificate Chain");
 
-        let host = match ctx.url.host_str() {
-            Some(h) => h,
-            None => return out.fail_with_message("URL has no host"),
+        let Some(host) = ctx.url.host_str() else {
+            return out.fail_with_message("URL has no host");
         };
 
         let port = ctx.url.port().unwrap_or(443);

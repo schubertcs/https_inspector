@@ -27,7 +27,7 @@ pub fn error_chain_contains(error: &(dyn Error + 'static), pattern: &str) -> boo
     false
 }
 
-/// Specialized version for anyhow::Error that handles the conversion automatically
+/// Specialized version for `anyhow::Error` that handles the conversion automatically
 pub fn anyhow_error_contains(error: &anyhow::Error, pattern: &str) -> bool {
     error_chain_contains(error.as_ref(), pattern)
 }

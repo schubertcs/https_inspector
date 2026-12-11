@@ -10,7 +10,7 @@ pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Res
     builder.set_verify(SslVerifyMode::NONE);
     let connector = builder.build();
 
-    let addr = format!("{}:{}", host, port);
+    let addr = format!("{host}:{port}");
     let socket_addr = &addr
         .to_socket_addrs()?
         .next()
@@ -33,7 +33,7 @@ pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Res
     // peer_certificate might be present
     let mut certs = Vec::new();
     if let Some(cert) = ssl_ref.peer_certificate() {
-        certs.push(cert.to_owned());
+        certs.push(cert.clone());
     }
     // peer_cert_chain returns Option<StackRef<X509>>
     if let Some(chain) = ssl_ref.peer_cert_chain() {

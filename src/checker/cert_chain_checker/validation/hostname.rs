@@ -4,8 +4,7 @@ use openssl::x509::X509Ref;
 pub fn check_leaf_matches_hostname(leaf: &X509Ref, hostname: &str, out: &mut CheckResult) {
     if !leaf_matches_hostname(leaf, hostname) {
         out.add_error(format!(
-            "Leaf certificate does not match hostname '{}'",
-            hostname
+            "Leaf certificate does not match hostname '{hostname}'"
         ));
     }
 }

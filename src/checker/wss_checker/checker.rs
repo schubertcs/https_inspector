@@ -37,11 +37,11 @@ impl WssChecker {
 
         if !subprotocols.is_empty() {
             let joined = subprotocols.join(", ");
-            let _ = write!(req, "Sec-WebSocket-Protocol: {}\r\n", joined);
+            let _ = write!(req, "Sec-WebSocket-Protocol: {joined}\r\n");
         }
 
         for (k, v) in extra_headers {
-            let _ = write!(req, "{}: {}\r\n", k, v);
+            let _ = write!(req, "{k}: {v}\r\n");
         }
 
         req.push_str("\r\n");
@@ -63,11 +63,11 @@ impl WssChecker {
         let status_line = lines.next().ok_or_else(|| anyhow!("empty response"))?;
         let parts: Vec<&str> = status_line.split_whitespace().collect();
         if parts.len() < 2 {
-            return Err(anyhow!("invalid status line: {}", status_line));
+            return Err(anyhow!("invalid status line: {status_line}"));
         }
         let status: u16 = parts[1]
             .parse()
-            .with_context(|| format!("invalid status code in line: {}", status_line))?;
+            .with_context(|| format!("invalid status code in line: {status_line}"))?;
 
         let mut headers = Vec::new();
         for line in lines {
@@ -87,36 +87,36 @@ impl Checker for WssChecker {
         let mut out = CheckResult::new("WebSocket (WSS) Connection");
 
         // 1) Extract host/port
-        let (host, port) = match (ctx.url.host_str(), ctx.url.port().or(Some(443))) {
-            (Some(h), Some(p)) => (h, p),
-            _ => return out.fail_with_message("URL has no host"),
+        let Some(host) = ctx.url.host_str() else {
+            return out.fail_with_message("URL has no host");
         };
+        let port = ctx.url.port().unwrap_or(443);
 
         // 2) Establish TLS stream
         let connector = match prepare_connector() {
             Ok(c) => c,
-            Err(e) => return out.fail_with_error("Failed to create SSL connector: ", e),
+            Err(e) => return out.fail_with_error("Failed to create SSL connector: ", &e),
         };
         let addr = match resolve_addr(host, port) {
             Ok(a) => a,
-            Err(e) => return out.fail_with_error("DNS resolve failed: ", e),
+            Err(e) => return out.fail_with_error("DNS resolve failed: ", &e),
         };
         let stream = match connect_tcp(&addr, self.config.timeout) {
             Ok(s) => s,
-            Err(e) => return out.fail_with_error("TCP connect failed: ", e),
+            Err(e) => return out.fail_with_error("TCP connect failed: ", &e),
         };
         let mut tls = match tls_connect(&connector, host, stream) {
             Ok(s) => {
                 out.add_note("TLS Handshake was successful");
                 s
             }
-            Err(e) => return out.fail_with_error("TLS handshake failed: ", e),
+            Err(e) => return out.fail_with_error("TLS handshake failed: ", &e),
         };
 
         // 3) Send upgrade request
         let sec_key_b64 = match generate_sec_key_b64() {
             Ok(k) => k,
-            Err(e) => return out.fail_with_error("Failed to generate Sec-WebSocket-Key: ", e),
+            Err(e) => return out.fail_with_error("Failed to generate Sec-WebSocket-Key: ", &e),
         };
         let request = Self::build_request(
             host,
@@ -126,22 +126,21 @@ impl Checker for WssChecker {
             &self.config.headers,
         );
         if let Err(e) = send_request(&mut tls, request.as_bytes()) {
-            return out.fail_with_error("Failed to send request: ", e);
+            return out.fail_with_error("Failed to send request: ", &e);
         }
 
         // 4) Read and parse response headers
         let header_str = match read_headers_block(&mut tls) {
             Ok(h) => h,
-            Err(e) => return out.fail_with_error("Failed to read response: ", e),
+            Err(e) => return out.fail_with_error("Failed to read response: ", &e),
         };
         let (status, headers) = match Self::parse_status_and_headers(&header_str) {
             Ok(v) => v,
-            Err(e) => return out.fail_with_error("Invalid HTTP response: ", e),
+            Err(e) => return out.fail_with_error("Invalid HTTP response: ", &e),
         };
         if status != 101 {
             out.add_error(format!(
-                "Unexpected HTTP status for WebSocket upgrade: {}",
-                status
+                "Unexpected HTTP status for WebSocket upgrade: {status}"
             ));
             return out;
         }
@@ -179,7 +178,7 @@ fn prepare_connector() -> Result<SslConnector> {
 }
 
 fn resolve_addr(host: &str, port: u16) -> Result<SocketAddr> {
-    let addr = format!("{}:{}", host, port);
+    let addr = format!("{host}:{port}");
     addr.to_socket_addrs()?
         .next()
         .ok_or_else(|| anyhow!("resolve failed"))
@@ -248,7 +247,7 @@ fn validate_headers(
     let expected_accept = WssChecker::compute_accept(sec_key_b64);
 
     let mut selected_subprotocol: Option<String> = None;
-    for (k, v) in headers.iter() {
+    for (k, v) in headers {
         if k == "upgrade" && v.eq_ignore_ascii_case("websocket") {
             upgrade_ok = true;
         } else if k == "connection" && v.to_ascii_lowercase().contains("upgrade") {
@@ -275,13 +274,13 @@ fn validate_headers(
     if !requested_subprotocols.is_empty() {
         match &selected_subprotocol {
             Some(sel) => {
-                if !requested_subprotocols
+                if requested_subprotocols
                     .iter()
                     .any(|p| p.eq_ignore_ascii_case(sel))
                 {
-                    out.add_warning(format!("Server selected unexpected subprotocol: {}", sel));
+                    out.add_note(format!("Negotiated subprotocol: {sel}"));
                 } else {
-                    out.add_note(format!("Negotiated subprotocol: {}", sel));
+                    out.add_warning(format!("Server selected unexpected subprotocol: {sel}"));
                 }
             }
             None => out.add_warning("Server did not select a subprotocol"),

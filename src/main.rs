@@ -15,7 +15,7 @@ use url::Url;
 #[derive(Parser, Debug)]
 #[command(author, version, about)]
 struct Args {
-    /// URL to inspect, e.g. https://example.org or example.org. For WebSockets use wss://...
+    /// URL to inspect, e.g. <https://example.org> or example.org. For `WebSockets` use wss://...
     target: String,
 
     /// Timeout in seconds
@@ -42,19 +42,19 @@ fn main() -> anyhow::Result<()> {
         // Explicit HTTP(S) schemes
         "https" | "http" => run_https_checks(&url, timeout, args.verbose, &mut results),
         // Any other scheme is unsupported for now
-        other => anyhow::bail!("Unsupported URL scheme: {}", other),
+        other => anyhow::bail!("Unsupported URL scheme: {other}"),
     }
 
     for r in results {
         println!("=== {} ===", r.name);
         for e in r.errors {
-            println!("ERROR: {}", e);
+            println!("ERROR: {e}");
         }
         for w in r.warnings {
-            println!("WARN: {}", w);
+            println!("WARN: {w}");
         }
         for n in r.notes {
-            println!("NOTE: {}", n);
+            println!("NOTE: {n}");
         }
         println!();
     }
@@ -72,7 +72,7 @@ fn normalize_url(target: &str) -> anyhow::Result<Url> {
     {
         Url::parse(target)?
     } else {
-        Url::parse(&format!("https://{}", target))?
+        Url::parse(&format!("https://{target}"))?
     };
     Ok(url)
 }
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn test_normalize_url_invalid() {
         let err = normalize_url(":::::").unwrap_err();
-        println!("{:?}", err);
+        println!("{err:?}");
         assert_eq!(err.to_string(), "empty host");
     }
 }

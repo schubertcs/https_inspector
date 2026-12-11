@@ -1,4 +1,5 @@
 use openssl::x509::{X509, X509NameRef};
+use std::fmt::Write as _;
 
 /// formatted short and verbose certificate chain overview
 pub fn format_cert_chain(certs: &[X509], verbose: bool) -> String {
@@ -12,11 +13,10 @@ pub fn format_cert_chain(certs: &[X509], verbose: bool) -> String {
         let nb = cert.not_before().to_string();
         let na = cert.not_after().to_string();
 
-        out.push_str(format!("\n {}: ", i).as_str());
-        if !verbose {
-            out.push_str(format!("{} ← {} ({} → {})", subject, issuer, nb, na).as_str());
-        } else {
-            out.push_str(&format!(
+        let _ = write!(out, "\n {i}: ");
+        if verbose {
+            let _ = write!(
+                out,
                 "Subject:  {:?}\n    Issuer:   {:?}\n    Valid:    {} to {}\n    Serial:   {}",
                 cert.subject_name(),
                 cert.issuer_name(),
@@ -25,7 +25,9 @@ pub fn format_cert_chain(certs: &[X509], verbose: bool) -> String {
                 cert.serial_number()
                     .to_bn()
                     .expect("could not get serial number")
-            ));
+            );
+        } else {
+            let _ = write!(out, "{subject} ← {issuer} ({nb} → {na})");
         }
     }
 
@@ -39,9 +41,8 @@ fn x509_name_to_string(name: &X509NameRef) -> String {
             let val = e
                 .data()
                 .as_utf8()
-                .map(|s| s.to_string())
-                .unwrap_or("?".to_string());
-            format!("{}={}", key, val)
+                .map_or("?".to_string(), |s| s.to_string());
+            format!("{key}={val}")
         })
         .collect::<Vec<_>>()
         .join(", ")

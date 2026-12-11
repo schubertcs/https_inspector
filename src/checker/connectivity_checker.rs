@@ -34,7 +34,7 @@ impl Checker for ConnectionChecker {
             .build()
         {
             Ok(client) => client,
-            Err(e) => return out.fail_with_error("Failed to build HTTP client: ", e),
+            Err(e) => return out.fail_with_error("Failed to build HTTP client: ", &e),
         };
 
         let response = match http_client.get(ctx.url.as_str()).send() {
@@ -56,7 +56,7 @@ impl Checker for ConnectionChecker {
                 }
 
                 // For other connection failures, report as error
-                return out.fail_with_error("HTTPS/TLS connection failed: ", e);
+                return out.fail_with_error("HTTPS/TLS connection failed: ", &e);
             }
         };
 

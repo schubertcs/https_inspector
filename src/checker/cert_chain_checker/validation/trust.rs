@@ -33,7 +33,12 @@ fn verify_chain_trust(leaf: &X509, intermediates: &[X509]) -> anyhow::Result<()>
 
     let mut ctx = X509StoreContext::new()?;
 
-    ctx.init(&store, leaf, &chain, |c| c.verify_cert())?;
+    ctx.init(
+        &store,
+        leaf,
+        &chain,
+        openssl::x509::X509StoreContextRef::verify_cert,
+    )?;
 
     Ok(())
 }

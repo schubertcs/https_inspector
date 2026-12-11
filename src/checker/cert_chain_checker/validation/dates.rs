@@ -2,6 +2,7 @@ use crate::types::check_result::CheckResult;
 use openssl::asn1::Asn1Time;
 use openssl::x509::X509;
 
+#[derive(Clone, Copy)]
 enum Severity {
     Error,
     Warning,
@@ -65,7 +66,7 @@ fn check_cert_dates_with_offset(
     }
 
     if success {
-        out.add_note(format!("Certificate chain is valid {label}"))
+        out.add_note(format!("Certificate chain is valid {label}"));
     }
 }
 
