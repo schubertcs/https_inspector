@@ -1,7 +1,10 @@
 use crate::checker::utils::{error_chain_to_string, is_unsupported_protocol_error};
 use crate::types::check_result::CheckResult;
 use crate::types::checker::{CheckContext, Checker};
+use reqwest::StatusCode;
 use reqwest::blocking::Client;
+use reqwest::header::{HeaderMap, LOCATION};
+use reqwest::redirect::Policy;
 use std::time::Duration;
 
 pub struct ConnectionChecker {
@@ -31,6 +34,9 @@ impl Checker for ConnectionChecker {
         let http_client = match Client::builder()
             .timeout(self.config.timeout)
             .danger_accept_invalid_certs(true)
+            // Report redirects instead of following them silently, so the
+            // result always refers to the host that was asked for.
+            .redirect(Policy::none())
             .build()
         {
             Ok(client) => client,
@@ -64,6 +70,8 @@ impl Checker for ConnectionChecker {
         let status_code = response.status();
         if status_code.is_success() {
             out.add_note(format!("HTTP status code: {status_code}"));
+        } else if status_code.is_redirection() {
+            report_redirect(status_code, response.headers(), &mut out);
         } else {
             out.add_error(format!("Unexpected HTTP status code: {status_code}"));
         }
@@ -72,12 +80,32 @@ impl Checker for ConnectionChecker {
     }
 }
 
+fn report_redirect(status: StatusCode, headers: &HeaderMap, out: &mut CheckResult) {
+    let Some(location) = headers.get(LOCATION).and_then(|v| v.to_str().ok()) else {
+        out.add_warning(format!(
+            "Server redirects ({status}) without a valid Location header"
+        ));
+        return;
+    };
+
+    if location.to_ascii_lowercase().starts_with("http://") {
+        out.add_warning(format!(
+            "Server redirects ({status}) to plaintext HTTP: {location}"
+        ));
+    } else {
+        out.add_note(format!("Server redirects ({status}) to {location}"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
-    use crate::checker::test_server::{respond_ok, spawn_tls_server_with_max_version};
+    use crate::checker::test_server::{
+        read_request_head, respond_ok, spawn_tls_server, spawn_tls_server_with_max_version,
+    };
     use openssl::ssl::SslVersion;
+    use std::io::Write;
     use std::net::TcpListener;
     use url::Url;
 
@@ -120,6 +148,50 @@ mod tests {
             result.notes()[0].starts_with("Connection check skipped"),
             "got: {}",
             result.notes()[0]
+        );
+    }
+
+    fn check_redirect_to(location: &'static str) -> CheckResult {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["127.0.0.1"], Validity::CURRENT);
+        let port = spawn_tls_server(std::slice::from_ref(&leaf.cert), &leaf.key, move |tls| {
+            read_request_head(tls);
+            let response = format!(
+                "HTTP/1.1 301 Moved Permanently\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = tls.write_all(response.as_bytes());
+            let _ = tls.shutdown();
+        });
+        let url = Url::parse(&format!("https://127.0.0.1:{port}/")).unwrap();
+        ConnectionChecker::new(ConnectionConfig::new(Duration::from_secs(5)))
+            .check(&CheckContext { url: &url })
+    }
+
+    #[test]
+    fn test_redirect_is_reported_not_followed() {
+        let result = check_redirect_to("https://www.example.invalid/start");
+
+        assert!(!result.has_errors(), "errors: {:?}", result.errors());
+        assert!(
+            result.notes().contains(
+                &"Server redirects (301 Moved Permanently) to https://www.example.invalid/start"
+            ),
+            "notes: {:?}",
+            result.notes()
+        );
+    }
+
+    #[test]
+    fn test_redirect_to_plaintext_http_is_a_warning() {
+        let result = check_redirect_to("http://www.example.invalid/");
+
+        assert!(
+            result
+                .warnings()
+                .iter()
+                .any(|w| w.contains("plaintext") && w.contains("http://www.example.invalid/")),
+            "warnings: {:?}",
+            result.warnings()
         );
     }
 }
