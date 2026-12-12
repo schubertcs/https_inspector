@@ -64,3 +64,38 @@ jobs:
           key: ${{ matrix.toolchain }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked
+
+  test-vendored:
+    # Release binaries are built with a vendored (statically linked) OpenSSL,
+    # which must find the system's root certificates on its own.
+    name: Test (vendored OpenSSL)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: vendored-openssl
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked --features vendored-openssl
+
+  test-vendored-macos:
+    name: Test (vendored OpenSSL, macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: vendored-openssl
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Only the trust store tests for now: on macOS the Basic Connection
+      # check still uses Apple's TLS library through native-tls, which some
+      # connection tests do not expect yet.
+      - run: cargo test --locked --features vendored-openssl trust_store
