@@ -2,7 +2,7 @@
 #![cfg(test)]
 
 use openssl::pkey::{PKeyRef, Private};
-use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVersion};
+use openssl::ssl::{SslAcceptor, SslAcceptorBuilder, SslMethod, SslStream, SslVersion};
 use openssl::x509::X509;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -25,7 +25,7 @@ pub fn spawn_tls_server_ipv6(
     key: &PKeyRef<Private>,
     handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
 ) -> u16 {
-    spawn(chain, key, None, "[::1]:0", handler)
+    spawn(chain, key, |_| {}, "[::1]:0", handler)
 }
 
 /// Like [`spawn_tls_server`], but limits the server to `max_version`
@@ -36,23 +36,46 @@ pub fn spawn_tls_server_with_max_version(
     max_version: Option<SslVersion>,
     handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
 ) -> u16 {
-    spawn(chain, key, max_version, "127.0.0.1:0", handler)
+    let configure = move |builder: &mut SslAcceptorBuilder| {
+        if let Some(version) = max_version {
+            builder.set_security_level(0);
+            builder.set_cipher_list("DEFAULT@SECLEVEL=0").unwrap();
+            builder.set_min_proto_version(Some(version)).unwrap();
+            builder.set_max_proto_version(Some(version)).unwrap();
+        }
+    };
+    spawn(chain, key, configure, "127.0.0.1:0", handler)
+}
+
+/// Like [`spawn_tls_server`], but only speaks TLS 1.2 with the given
+/// OpenSSL cipher list, to simulate servers with legacy cipher suites.
+pub fn spawn_tls12_server_with_ciphers(
+    chain: &[X509],
+    key: &PKeyRef<Private>,
+    cipher_list: &'static str,
+    handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
+) -> u16 {
+    let configure = move |builder: &mut SslAcceptorBuilder| {
+        builder.set_cipher_list(cipher_list).unwrap();
+        builder
+            .set_min_proto_version(Some(SslVersion::TLS1_2))
+            .unwrap();
+        builder
+            .set_max_proto_version(Some(SslVersion::TLS1_2))
+            .unwrap();
+    };
+    spawn(chain, key, configure, "127.0.0.1:0", handler)
 }
 
 fn spawn(
     chain: &[X509],
     key: &PKeyRef<Private>,
-    max_version: Option<SslVersion>,
+    configure: impl FnOnce(&mut SslAcceptorBuilder),
     bind_addr: &str,
     handler: impl Fn(&mut SslStream<TcpStream>) + Send + Sync + 'static,
 ) -> u16 {
     let mut builder = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
-    if let Some(version) = max_version {
-        builder.set_security_level(0);
-        builder.set_cipher_list("DEFAULT@SECLEVEL=0").unwrap();
-        builder.set_min_proto_version(Some(version)).unwrap();
-        builder.set_max_proto_version(Some(version)).unwrap();
-    }
+    configure(&mut builder);
     builder.set_certificate(&chain[0]).unwrap();
     for extra in &chain[1..] {
         builder.add_extra_chain_cert(extra.clone()).unwrap();

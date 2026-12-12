@@ -103,6 +103,7 @@ mod tests {
     use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
     use crate::checker::test_server::{
         read_request_head, respond_ok, spawn_tls_server, spawn_tls_server_with_max_version,
+        spawn_tls12_server_with_ciphers,
     };
     use openssl::ssl::SslVersion;
     use std::io::Write;
@@ -148,6 +149,32 @@ mod tests {
             result.notes()[0].starts_with("Connection check skipped"),
             "got: {}",
             result.notes()[0]
+        );
+    }
+
+    #[test]
+    fn test_connects_to_tls12_server_with_legacy_cbc_cipher() {
+        // The connection check must use the same TLS library (OpenSSL) as
+        // the other checks. rustls, for example, does not support CBC cipher
+        // suites and would report such a server as unreachable.
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["127.0.0.1"], Validity::CURRENT);
+        let port = spawn_tls12_server_with_ciphers(
+            std::slice::from_ref(&leaf.cert),
+            &leaf.key,
+            "ECDHE-ECDSA-AES128-SHA256",
+            respond_ok,
+        );
+        let url = Url::parse(&format!("https://127.0.0.1:{port}/")).unwrap();
+        let checker = ConnectionChecker::new(ConnectionConfig::new(Duration::from_secs(5)));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert!(!result.has_errors(), "errors: {:?}", result.errors());
+        assert!(
+            result.notes().contains(&"HTTP status code: 200 OK"),
+            "notes: {:?}",
+            result.notes()
         );
     }
 
