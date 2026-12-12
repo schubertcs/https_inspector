@@ -42,8 +42,8 @@ fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
         .subject_name()
         .entries_by_nid(openssl::nid::Nid::COMMONNAME)
         .next()
-        && let Ok(cn_utf8) = cn.data().as_utf8()
-        && dns_name_matches(cn_utf8.to_string().as_str(), &hostname)
+        && let Ok(cn_utf8) = cn.data().to_string()
+        && dns_name_matches(&cn_utf8, &hostname)
     {
         return true;
     }
@@ -281,6 +281,21 @@ mod tests {
         assert!(
             !result.errors().is_empty(),
             "wildcard cert should NOT match multi-level subdomain"
+        );
+    }
+
+    #[test]
+    fn test_cn_with_embedded_nul_does_not_match_prefix() {
+        // Classic null-prefix attack: a CA may sign "example.com\0.evil.test"
+        // for the owner of evil.test. It must not match "example.com".
+        let cert = make_self_signed_cert_with_cn("example.com\0.evil.test");
+        let mut out = CheckResult::new("Test");
+
+        check_leaf_matches_hostname(&cert, "example.com", &mut out);
+
+        assert_eq!(
+            out.errors(),
+            ["Leaf certificate does not match hostname 'example.com'"]
         );
     }
 }
