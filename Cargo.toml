@@ -11,7 +11,7 @@ clap = { version = "4.5.52", features = ["derive"] }
 openssl = "0.10.81"
 reqwest = {  version = "0.12.24", features = ["blocking"]}
 url = "2.5.7"
-base64 = "0.22.1"
+base64 = "0.23.1"
 
 [features]
 # Enable live WSS integration tests that reach public endpoints
