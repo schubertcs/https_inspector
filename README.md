@@ -1,5 +1,10 @@
 # HTTPS Inspector 🔍
 
+[![CI](https://github.com/schubertcs/https_inspector/actions/workflows/ci.yml/badge.svg)](https://github.com/schubertcs/https_inspector/actions/workflows/ci.yml)
+[![Dependencies](https://github.com/schubertcs/https_inspector/actions/workflows/deny.yml/badge.svg)](https://github.com/schubertcs/https_inspector/actions/workflows/deny.yml)
+[![CodeQL](https://github.com/schubertcs/https_inspector/actions/workflows/codeql.yml/badge.svg)](https://github.com/schubertcs/https_inspector/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/schubertcs/https_inspector/badge)](https://scorecard.dev/viewer/?uri=github.com/schubertcs/https_inspector)
+
 A command-line tool for diagnosing and inspecting HTTPS/TLS certificates and connections. Perfect for troubleshooting SSL/TLS issues, certificate chain problems, and general HTTPS connectivity.
 
 ## Features
@@ -36,7 +41,7 @@ brew install openssl
 ### Build from Source
 
 ```bash
-git clone https://codeberg.org/christoph-schubert/https_inspector.git
+git clone https://github.com/schubertcs/https_inspector.git
 cd https_inspector
 cargo build --release
 ```
@@ -182,6 +187,29 @@ There is an additional, optional integration test that performs a WebSocket upgr
 
 ```bash
 cargo test --features wss_integration --test wss_integration
+```
+
+### Continuous integration and security checks
+
+Every push to `main` and every pull request runs these GitHub Actions workflows:
+
+| Workflow | What it checks |
+|----------|----------------|
+| [CI](.github/workflows/ci.yml) | `cargo fmt`, `cargo clippy` (warnings are errors) and the tests, on stable Rust and on the minimum supported version (1.92) |
+| [Dependencies](.github/workflows/deny.yml) | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): RustSec advisories, unmaintained or yanked crates, licenses and crate sources (configured in [`deny.toml`](deny.toml)); also runs daily |
+| [CodeQL](.github/workflows/codeql.yml) | Static analysis of the Rust code and of the workflows; also runs weekly |
+| [OpenSSF Scorecard](.github/workflows/scorecard.yml) | Repository security practices; runs on `main` and weekly |
+
+[Dependabot](.github/dependabot.yml) proposes weekly updates for Cargo dependencies and GitHub Actions. Actions are pinned to commit SHAs.
+
+To run the same checks locally before pushing:
+
+```bash
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked
+cargo install --locked cargo-deny   # once
+cargo deny check
 ```
 
 ## Understanding the Output
