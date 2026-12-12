@@ -283,4 +283,19 @@ mod tests {
             "wildcard cert should NOT match multi-level subdomain"
         );
     }
+
+    #[test]
+    fn test_cn_with_embedded_nul_does_not_match_prefix() {
+        // Classic null-prefix attack: a CA may sign "example.com\0.evil.test"
+        // for the owner of evil.test. It must not match "example.com".
+        let cert = make_self_signed_cert_with_cn("example.com\0.evil.test");
+        let mut out = CheckResult::new("Test");
+
+        check_leaf_matches_hostname(&cert, "example.com", &mut out);
+
+        assert_eq!(
+            out.errors(),
+            ["Leaf certificate does not match hostname 'example.com'"]
+        );
+    }
 }

@@ -92,6 +92,17 @@ mod tests {
     }
 
     #[test]
+    fn test_x509_name_to_string_shows_embedded_nul() {
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "example.com\0.evil.test")
+            .unwrap();
+        let name = name.build();
+
+        let out = x509_name_to_string(&name);
+        assert_eq!(out, "CN=example.com\\u{0}.evil.test");
+    }
+
+    #[test]
     fn test_verbose_output_contains_no_raw_control_characters() {
         let ca = crate::checker::cert_chain_checker::test_utils::make_ca("\u{1b}[31mEvil\nCA");
 
