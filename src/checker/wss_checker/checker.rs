@@ -1,5 +1,6 @@
 use super::config::WssConfig;
 use crate::checker::net;
+use crate::checker::trust_store::system_store;
 use crate::checker::utils::error_chain_to_string;
 use crate::types::{check_result::CheckResult, checker::Checker};
 use anyhow::{Context, Result, anyhow};
@@ -195,6 +196,7 @@ fn find_headers_end(buf: &[u8]) -> Option<usize> {
 fn prepare_connector() -> Result<SslConnector> {
     let mut builder = SslConnector::builder(SslMethod::tls())?;
     builder.set_verify(SslVerifyMode::NONE);
+    builder.set_cert_store(system_store()?);
     Ok(builder.build())
 }
 
@@ -308,6 +310,21 @@ mod tests {
     use crate::types::checker::CheckContext;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
+
+    #[test]
+    fn test_connector_uses_system_root_certificates() {
+        // The query string warning relies on the verify result, which needs
+        // the same root certificates as the certificate chain check.
+        let connector = prepare_connector().unwrap();
+
+        assert!(
+            !connector
+                .context()
+                .cert_store()
+                .all_certificates()
+                .is_empty()
+        );
+    }
 
     /// Starts a local WSS server. `extra_headers` is appended to a valid 101
     /// response. Returns the port and the captured request heads.
