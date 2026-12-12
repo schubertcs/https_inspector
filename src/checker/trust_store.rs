@@ -4,6 +4,7 @@ use anyhow::Context;
 use openssl::ssl::SslFiletype;
 use openssl::x509::store::{X509Lookup, X509Store, X509StoreBuilder};
 use openssl_probe::ProbeResult;
+use std::path::PathBuf;
 
 /// Builds the store of trusted root certificates of this system.
 ///
@@ -18,9 +19,26 @@ pub fn system_store() -> anyhow::Result<X509Store> {
             cert_dir: vec![],
         }
     } else {
-        openssl_probe::probe()
+        with_fallback_cert_file(openssl_probe::probe(), FALLBACK_CERT_FILES)
     };
     store_with_locations(&locations)
+}
+
+/// Certificate bundles that openssl-probe does not know about.
+#[cfg(target_os = "macos")]
+const FALLBACK_CERT_FILES: &[&str] = &["/etc/ssl/cert.pem"];
+#[cfg(not(target_os = "macos"))]
+const FALLBACK_CERT_FILES: &[&str] = &[];
+
+/// Uses the first existing file of `candidates` if no certificate file was found.
+fn with_fallback_cert_file(mut locations: ProbeResult, candidates: &[&str]) -> ProbeResult {
+    if locations.cert_file.is_none() {
+        locations.cert_file = candidates
+            .iter()
+            .map(PathBuf::from)
+            .find(|path| path.exists());
+    }
+    locations
 }
 
 fn store_with_locations(locations: &ProbeResult) -> anyhow::Result<X509Store> {
@@ -52,7 +70,6 @@ mod tests {
     use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
     use openssl::stack::Stack;
     use openssl::x509::{X509, X509StoreContext};
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Creates a new empty directory below the system temp directory.
@@ -107,6 +124,44 @@ mod tests {
         .unwrap();
 
         assert!(trusts(&store, &leaf.cert));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn test_fallback_cert_file_is_used_if_none_was_found() {
+        let dir = temp_dir();
+        let existing = dir.join("cert.pem");
+        std::fs::write(&existing, b"").unwrap();
+        let missing = dir.join("missing.pem");
+
+        let locations = with_fallback_cert_file(
+            ProbeResult {
+                cert_file: None,
+                cert_dir: vec![],
+            },
+            &[missing.to_str().unwrap(), existing.to_str().unwrap()],
+        );
+
+        assert_eq!(locations.cert_file, Some(existing));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn test_fallback_cert_file_does_not_replace_a_found_file() {
+        let dir = temp_dir();
+        let found = dir.join("found.pem");
+        let fallback = dir.join("fallback.pem");
+        std::fs::write(&fallback, b"").unwrap();
+
+        let locations = with_fallback_cert_file(
+            ProbeResult {
+                cert_file: Some(found.clone()),
+                cert_dir: vec![],
+            },
+            &[fallback.to_str().unwrap()],
+        );
+
+        assert_eq!(locations.cert_file, Some(found));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
