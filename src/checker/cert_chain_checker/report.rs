@@ -39,10 +39,7 @@ fn x509_name_to_string(name: &X509NameRef) -> String {
     name.entries()
         .map(|e| {
             let key = e.object().nid().short_name().unwrap_or("?");
-            let val = e
-                .data()
-                .as_utf8()
-                .map_or("?".to_string(), |s| s.to_string());
+            let val = e.data().to_string().unwrap_or_else(|_| "?".to_string());
             format!("{key}={}", escape_control_chars(&val, false))
         })
         .collect::<Vec<_>>()
@@ -92,6 +89,17 @@ mod tests {
 
         let out = x509_name_to_string(&name);
         assert_eq!(out, "O=\\u{1b}[31mEvil\\nERROR: fake");
+    }
+
+    #[test]
+    fn test_x509_name_to_string_shows_embedded_nul() {
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "example.com\0.evil.test")
+            .unwrap();
+        let name = name.build();
+
+        let out = x509_name_to_string(&name);
+        assert_eq!(out, "CN=example.com\\u{0}.evil.test");
     }
 
     #[test]
