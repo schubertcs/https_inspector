@@ -42,8 +42,8 @@ fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
         .subject_name()
         .entries_by_nid(openssl::nid::Nid::COMMONNAME)
         .next()
-        && let Ok(cn_utf8) = cn.data().as_utf8()
-        && dns_name_matches(cn_utf8.to_string().as_str(), &hostname)
+        && let Ok(cn_utf8) = cn.data().to_string()
+        && dns_name_matches(&cn_utf8, &hostname)
     {
         return true;
     }

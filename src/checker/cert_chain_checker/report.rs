@@ -39,10 +39,7 @@ fn x509_name_to_string(name: &X509NameRef) -> String {
     name.entries()
         .map(|e| {
             let key = e.object().nid().short_name().unwrap_or("?");
-            let val = e
-                .data()
-                .as_utf8()
-                .map_or("?".to_string(), |s| s.to_string());
+            let val = e.data().to_string().unwrap_or_else(|_| "?".to_string());
             format!("{key}={}", escape_control_chars(&val, false))
         })
         .collect::<Vec<_>>()
