@@ -23,5 +23,9 @@ url = "2.5.7"
 base64 = "0.23.1"
 
 [features]
+# Compile OpenSSL from source and link it statically instead of using the
+# system's OpenSSL. Used for the release binaries, so they behave the same on
+# every system. Needs a C compiler, perl and make.
+vendored-openssl = ["openssl/vendored"]
 # Enable live WSS integration tests that reach public endpoints
 wss_integration = []
