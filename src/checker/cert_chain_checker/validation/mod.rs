@@ -1,3 +1,4 @@
+use crate::checker::trust_store::system_store;
 use crate::types::check_result::CheckResult;
 use openssl::x509::X509;
 use openssl::x509::store::X509Store;
@@ -7,7 +8,7 @@ mod hostname;
 mod trust;
 
 pub fn run_all(certs: &[X509], host: &str, out: &mut CheckResult) {
-    match trust::system_store() {
+    match system_store() {
         Ok(store) => run_all_with_store(certs, host, &store, out),
         Err(e) => out.add_error(format!("Failed to load system root certificates: {e}")),
     }

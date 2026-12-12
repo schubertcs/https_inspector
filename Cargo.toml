@@ -9,6 +9,7 @@ license = "MIT"
 anyhow = "1.0.100"
 clap = { version = "4.5.52", features = ["derive"] }
 openssl = "0.10.81"
+openssl-probe = "0.2.2"
 # native-tls uses OpenSSL on Linux, like the other checks. reqwest 0.13
 # defaults to rustls, which cannot connect to some servers that OpenSSL
 # accepts (e.g. TLS 1.2 with CBC cipher suites) and reports errors differently.

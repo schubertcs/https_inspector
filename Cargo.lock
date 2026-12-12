@@ -404,6 +404,7 @@ dependencies = [
  "base64",
  "clap",
  "openssl",
+ "openssl-probe",
  "reqwest",
  "url",
 ]

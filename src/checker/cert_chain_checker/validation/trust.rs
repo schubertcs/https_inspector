@@ -1,13 +1,7 @@
 use crate::types::check_result::CheckResult;
 use openssl::stack::Stack;
-use openssl::x509::store::{X509Store, X509StoreBuilder};
+use openssl::x509::store::X509Store;
 use openssl::x509::{X509, X509StoreContext};
-
-pub(super) fn system_store() -> anyhow::Result<X509Store> {
-    let mut store_builder = X509StoreBuilder::new()?;
-    store_builder.set_default_paths()?;
-    Ok(store_builder.build())
-}
 
 /// Verifies the served chain against `store`. On success returns the
 /// verified path (leaf first, ending with the trust anchor).
@@ -68,6 +62,7 @@ mod tests {
     use crate::checker::cert_chain_checker::test_utils::{
         Validity, make_ca, make_intermediate, make_leaf, make_self_signed_cert_with_cn,
     };
+    use openssl::x509::store::X509StoreBuilder;
 
     fn store_with_root(root: &X509) -> X509Store {
         let mut builder = X509StoreBuilder::new().unwrap();
@@ -80,7 +75,11 @@ mod tests {
         let cert = make_self_signed_cert_with_cn("example.com");
         let mut result = CheckResult::new("trust");
 
-        let _ = verify_chain_with_store(&[cert], &system_store().unwrap(), &mut result);
+        let _ = verify_chain_with_store(
+            &[cert],
+            &crate::checker::trust_store::system_store().unwrap(),
+            &mut result,
+        );
 
         assert!(
             result.errors().iter().any(|e| e.contains("not trusted")),
