@@ -21,7 +21,7 @@ struct Args {
     /// URL to inspect, e.g. <https://example.org> or example.org. For `WebSockets` use wss://...
     target: String,
 
-    /// Timeout in seconds
+    /// Timeout in seconds for each connection, covering connect, TLS handshake and response
     #[arg(short, long, default_value_t = 10)]
     timeout: u64,
 
