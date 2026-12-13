@@ -541,7 +541,12 @@ mod tests {
 
     #[test]
     fn test_connection_header_accepts_upgrade_token() {
-        for value in ["Upgrade", "upgrade", "keep-alive, Upgrade", " UPGRADE ,close"] {
+        for value in [
+            "Upgrade",
+            "upgrade",
+            "keep-alive, Upgrade",
+            " UPGRADE ,close",
+        ] {
             let result = connection_header_result(value);
             assert!(!result.has_errors(), "{value:?}: {:?}", result.errors());
         }
@@ -566,7 +571,10 @@ mod tests {
         let leaf = make_leaf(&ca, "localhost", &["127.0.0.1"], Validity::CURRENT);
         let port = spawn_tls_server(std::slice::from_ref(&leaf.cert), &leaf.key, |tls| {
             read_request_head(tls);
-            for byte in b"HTTP/1.1 101 Switching Protocols\r\nX-Slow: ".iter().cycle() {
+            for byte in b"HTTP/1.1 101 Switching Protocols\r\nX-Slow: "
+                .iter()
+                .cycle()
+            {
                 if tls.write_all(&[*byte]).is_err() {
                     break;
                 }

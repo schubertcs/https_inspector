@@ -56,9 +56,8 @@ pub struct DeadlineStream {
 
 impl DeadlineStream {
     fn remaining(&self) -> io::Result<Duration> {
-        remaining_until(self.deadline).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::TimedOut, "connection deadline exceeded")
-        })
+        remaining_until(self.deadline)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "connection deadline exceeded"))
     }
 }
 
