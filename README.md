@@ -48,6 +48,12 @@ cargo build --release
 
 The binary will be available at `target/release/https_inspector`.
 
+By default the binary uses the system's OpenSSL. To compile OpenSSL from source and link it statically instead (as the release binaries do), enable the `vendored-openssl` feature. This needs a C compiler, `perl` and `make`, but no OpenSSL development package:
+
+```bash
+cargo build --release --features vendored-openssl
+```
+
 ## Usage
 
 ### Basic Usage (HTTPS)
@@ -197,7 +203,7 @@ Every push to `main` and every pull request runs these GitHub Actions workflows:
 
 | Workflow | What it checks |
 |----------|----------------|
-| [CI](.github/workflows/ci.yml) | `cargo fmt`, `cargo clippy` (warnings are errors) and the tests, on stable Rust and on the minimum supported version (1.92) |
+| [CI](.github/workflows/ci.yml) | `cargo fmt`, `cargo clippy` (warnings are errors) and the tests, on stable Rust and on the minimum supported version (1.92), and with vendored OpenSSL on Linux and macOS |
 | [Dependencies](.github/workflows/deny.yml) | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): RustSec advisories, unmaintained or yanked crates, licenses and crate sources (configured in [`deny.toml`](deny.toml)); also runs daily |
 | [CodeQL](.github/workflows/codeql.yml) | Static analysis of the Rust code and of the workflows; also runs weekly |
 | [OpenSSF Scorecard](.github/workflows/scorecard.yml) | Repository security practices; runs on `main` and weekly |
@@ -240,10 +246,13 @@ Text received from the server (e.g. certificate names) is printed with control c
 ## Troubleshooting
 
 ### Certificate verification fails
-Trust is verified against the CA certificates configured for OpenSSL. If you get trust errors although the certificate is valid:
+Trust is verified against these root certificates:
+- If `SSL_CERT_FILE` or `SSL_CERT_DIR` is set to an existing file or directory: only those (plus OpenSSL's built-in default locations)
+- Otherwise: OpenSSL's built-in default locations plus the usual system locations, e.g. `/etc/ssl/certs/ca-certificates.crt` (Debian, Ubuntu), `/etc/pki/tls/certs/ca-bundle.crt` (Fedora, RHEL) or `/etc/ssl/cert.pem` (macOS)
+
+If you get trust errors although the certificate is valid:
 - Ensure your system CA certificates are up-to-date
-- On Linux, verify `/etc/ssl/certs/ca-certificates.crt` exists
-- On macOS, the system keychain is not used. Point OpenSSL to a CA bundle, e.g. `SSL_CERT_FILE=$(brew --prefix)/etc/openssl@3/cert.pem`
+- On macOS, certificates you added to the keychain (e.g. a company CA) are not used. Add them to a PEM file and point `SSL_CERT_FILE` to it
 - For a private CA, set `SSL_CERT_FILE` or `SSL_CERT_DIR` to include it
 
 ### Connection timeouts
