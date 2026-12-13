@@ -1,5 +1,5 @@
 use super::config::WssConfig;
-use crate::checker::net;
+use crate::checker::net::{self, DeadlineStream};
 use crate::checker::utils::error_chain_to_string;
 use crate::types::{check_result::CheckResult, checker::Checker};
 use anyhow::{Context, Result, anyhow};
@@ -10,7 +10,6 @@ use openssl::x509::X509VerifyResult;
 use openssl::{rand, ssl};
 use std::fmt::Write as _;
 use std::io::{Read, Write};
-use std::net::TcpStream;
 
 pub struct WssChecker {
     config: WssConfig,
@@ -177,17 +176,17 @@ impl Checker for WssChecker {
     }
 }
 
-fn find_headers_end(buf: &[u8]) -> Option<usize> {
-    // Look for \r\n\r\n
-    if buf.len() < 4 {
-        return None;
-    }
-    for i in 0..=(buf.len() - 4) {
-        if &buf[i..i + 4] == b"\r\n\r\n" {
-            return Some(i + 4);
-        }
-    }
-    None
+/// Maximum size of the response header block read from the server.
+const MAX_HEADER_BYTES: usize = 64 * 1024;
+
+/// Returns the index just after the first `\r\n\r\n` that starts at or after
+/// `from`. Callers pass the start of the not-yet-searched data, so the buffer
+/// is scanned only once in total.
+fn find_headers_end(buf: &[u8], from: usize) -> Option<usize> {
+    buf.get(from..)?
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|pos| from + pos + 4)
 }
 
 // --- helpers ---
@@ -201,8 +200,8 @@ fn prepare_connector() -> Result<SslConnector> {
 fn tls_connect(
     connector: &SslConnector,
     host: &str,
-    stream: TcpStream,
-) -> Result<ssl::SslStream<TcpStream>> {
+    stream: DeadlineStream,
+) -> Result<ssl::SslStream<DeadlineStream>> {
     Ok(connector.connect(host, stream)?)
 }
 
@@ -212,13 +211,16 @@ fn generate_sec_key_b64() -> Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(key_bytes))
 }
 
-fn send_request(tls: &mut ssl::SslStream<TcpStream>, data: &[u8]) -> Result<()> {
+fn send_request(tls: &mut ssl::SslStream<DeadlineStream>, data: &[u8]) -> Result<()> {
     tls.write_all(data)?;
     tls.flush()?;
     Ok(())
 }
 
-fn read_headers_block(tls: &mut ssl::SslStream<TcpStream>) -> Result<String> {
+/// Reads the response header block. The total time is bounded by the
+/// deadline of the underlying [`DeadlineStream`], the size by
+/// [`MAX_HEADER_BYTES`].
+fn read_headers_block<S: Read>(tls: &mut S) -> Result<String> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 1024];
     let mut header_end_idx: Option<usize> = None;
@@ -227,12 +229,14 @@ fn read_headers_block(tls: &mut ssl::SslStream<TcpStream>) -> Result<String> {
         if n == 0 {
             break;
         }
+        // A terminator may straddle the previous and the new chunk.
+        let search_from = buf.len().saturating_sub(3);
         buf.extend_from_slice(&tmp[..n]);
-        if let Some(idx) = find_headers_end(&buf) {
+        if let Some(idx) = find_headers_end(&buf, search_from) {
             header_end_idx = Some(idx);
             break;
         }
-        if buf.len() > 64 * 1024 {
+        if buf.len() > MAX_HEADER_BYTES {
             return Err(anyhow!("Response headers too large"));
         }
     }
@@ -257,7 +261,10 @@ fn validate_headers(
     for (k, v) in headers {
         if k == "upgrade" && v.eq_ignore_ascii_case("websocket") {
             upgrade_ok = true;
-        } else if k == "connection" && v.to_ascii_lowercase().contains("upgrade") {
+        } else if k == "connection"
+            && v.split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
+        {
             connection_ok = true;
         } else if k == "sec-websocket-accept" {
             if v == &expected_accept {
@@ -455,6 +462,111 @@ mod tests {
             result.warnings().is_empty(),
             "warnings: {:?}",
             result.warnings()
+        );
+    }
+
+    #[test]
+    fn test_find_headers_end_respects_start_offset() {
+        let buf = b"HTTP/1.1 101\r\n\r\nbody";
+        assert_eq!(find_headers_end(buf, 0), Some(16));
+        assert_eq!(find_headers_end(buf, 12), Some(16));
+        assert_eq!(find_headers_end(buf, 13), None);
+        assert_eq!(find_headers_end(buf, 100), None);
+    }
+
+    /// Returns the given chunks one per `read` call.
+    struct ChunkedReader(Vec<&'static [u8]>);
+
+    impl Read for ChunkedReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.0.is_empty() {
+                return Ok(0);
+            }
+            let chunk = self.0.remove(0);
+            buf[..chunk.len()].copy_from_slice(chunk);
+            Ok(chunk.len())
+        }
+    }
+
+    #[test]
+    fn test_read_headers_block_finds_terminator_split_across_reads() {
+        let mut reader = ChunkedReader(vec![b"HTTP/1.1 101 OK\r", b"\n\r", b"\nextra"]);
+
+        let headers = read_headers_block(&mut reader).unwrap();
+
+        assert_eq!(headers, "HTTP/1.1 101 OK\r\n\r\n");
+    }
+
+    #[test]
+    fn test_read_headers_block_rejects_oversized_headers() {
+        let chunk: &'static [u8] = &[b'a'; 1024];
+        let mut reader = ChunkedReader(vec![chunk; 70]);
+
+        let error = read_headers_block(&mut reader).unwrap_err();
+
+        assert!(error.to_string().contains("too large"), "error: {error}");
+    }
+
+    fn connection_header_result(value: &str) -> CheckResult {
+        let key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let headers = vec![
+            ("upgrade".to_string(), "websocket".to_string()),
+            ("connection".to_string(), value.to_string()),
+            (
+                "sec-websocket-accept".to_string(),
+                WssChecker::compute_accept(key),
+            ),
+        ];
+        let mut out = CheckResult::new("test");
+        validate_headers(&headers, key, &[], &mut out);
+        out
+    }
+
+    #[test]
+    fn test_connection_header_accepts_upgrade_token() {
+        for value in ["Upgrade", "upgrade", "keep-alive, Upgrade", " UPGRADE ,close"] {
+            let result = connection_header_result(value);
+            assert!(!result.has_errors(), "{value:?}: {:?}", result.errors());
+        }
+    }
+
+    #[test]
+    fn test_connection_header_rejects_upgrade_substring() {
+        for value in ["no-upgrade", "upgraded", "keep-alive", ""] {
+            let result = connection_header_result(value);
+            assert!(
+                result.errors().iter().any(|e| e.contains("Connection")),
+                "{value:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn test_slow_drip_response_is_bounded_by_timeout() {
+        // The server answers one byte every 100 ms. Each read finishes long
+        // before the 1 s timeout, so only the overall deadline stops it.
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["127.0.0.1"], Validity::CURRENT);
+        let port = spawn_tls_server(std::slice::from_ref(&leaf.cert), &leaf.key, |tls| {
+            read_request_head(tls);
+            for byte in b"HTTP/1.1 101 Switching Protocols\r\nX-Slow: ".iter().cycle() {
+                if tls.write_all(&[*byte]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let url = url::Url::parse(&format!("wss://127.0.0.1:{port}/")).unwrap();
+        let checker = WssChecker::new(WssConfig::new(Duration::from_secs(1), "/"));
+
+        let start = std::time::Instant::now();
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert!(result.has_errors(), "a dripping server must fail the check");
+        assert!(
+            start.elapsed() < Duration::from_secs(4),
+            "took {:?}",
+            start.elapsed()
         );
     }
 }

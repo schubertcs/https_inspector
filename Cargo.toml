@@ -25,3 +25,7 @@ base64 = "0.23.1"
 [features]
 # Enable live WSS integration tests that reach public endpoints
 wss_integration = []
+
+[lints.rust]
+# The crate has no unsafe code; keep it that way.
+unsafe_code = "forbid"

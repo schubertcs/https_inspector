@@ -86,6 +86,8 @@ Both commands run synchronously; if you see your shell prompt return immediately
 ./https_inspector example.com --timeout 30
 ```
 
+The timeout limits each connection as a whole (TCP connect, TLS handshake and response), so a slow or stalling server cannot keep the tool waiting longer than that.
+
 ### Verbose Output
 
 ```bash
