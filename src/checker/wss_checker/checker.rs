@@ -1,7 +1,7 @@
 use super::config::WssConfig;
 use crate::checker::net::{self, DeadlineStream};
 use crate::checker::trust_store::system_store;
-use crate::checker::utils::error_chain_to_string;
+use crate::checker::utils::{describe_connection_error, error_chain_to_string};
 use crate::types::{check_result::CheckResult, checker::Checker};
 use anyhow::{Context, Result, anyhow};
 use base64::Engine as _;
@@ -111,7 +111,12 @@ impl Checker for WssChecker {
                 out.add_note("TLS Handshake was successful");
                 s
             }
-            Err(e) => return out.fail_with_error("TLS handshake failed: ", &e),
+            Err(e) => {
+                return out.fail_with_error(
+                    "TLS handshake failed: ",
+                    &describe_connection_error(e.as_ref()),
+                );
+            }
         };
 
         // The connection is not verified (so broken servers can be inspected),
@@ -313,7 +318,8 @@ fn validate_headers(
 mod tests {
     use super::*;
     use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
-    use crate::checker::test_server::{read_request_head, spawn_tls_server};
+    use crate::checker::test_server::{read_request_head, spawn_closing_server, spawn_tls_server};
+    use crate::checker::utils::CLOSED_DURING_HANDSHAKE_HINT;
     use crate::types::checker::CheckContext;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -592,6 +598,22 @@ mod tests {
             start.elapsed() < Duration::from_secs(4),
             "took {:?}",
             start.elapsed()
+        );
+    }
+
+    #[test]
+    fn test_server_closing_during_handshake_is_explained() {
+        let port = spawn_closing_server();
+        let url = url::Url::parse(&format!("wss://127.0.0.1:{port}/")).unwrap();
+        let checker = WssChecker::new(WssConfig::new(Duration::from_secs(5), "/"));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert_eq!(result.errors().len(), 1, "{:?}", result.errors());
+        assert!(
+            result.errors()[0].ends_with(CLOSED_DURING_HANDSHAKE_HINT),
+            "hint missing: {}",
+            result.errors()[0]
         );
     }
 }

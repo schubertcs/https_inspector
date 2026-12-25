@@ -46,6 +46,46 @@ pub fn is_unsupported_protocol_error(error: &(dyn Error + 'static)) -> bool {
         .any(|pattern| error_chain_contains(error, pattern))
 }
 
+/// Error fragments (compared case-insensitively) indicating that the server
+/// closed or reset the connection while the TLS handshake was in progress.
+const CLOSED_DURING_HANDSHAKE_PATTERNS: [&str; 2] = ["unexpected eof", "connection reset"];
+
+/// Explanation appended to handshake errors where the server dropped the
+/// connection, so users do not mistake it for a bug in this tool.
+pub const CLOSED_DURING_HANDSHAKE_HINT: &str = "The server closed the connection during the TLS \
+    handshake, before it was complete. This is caused by the server or the network path to it \
+    (e.g. an overloaded or rate-limiting server, a firewall or a proxy), not by https_inspector. \
+    If it happens only sometimes, try again later.";
+
+/// Returns true if the error chain indicates that the server closed or reset
+/// the connection during the TLS handshake.
+pub fn is_closed_during_handshake_error(error: &(dyn Error + 'static)) -> bool {
+    let mut current: Option<&(dyn Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        let msg = err.to_string().to_lowercase();
+        if CLOSED_DURING_HANDSHAKE_PATTERNS
+            .iter()
+            .any(|pattern| msg.contains(pattern))
+        {
+            return true;
+        }
+        current = err.source();
+    }
+    false
+}
+
+/// Renders a connection or handshake error like [`error_chain_to_string`],
+/// followed by [`CLOSED_DURING_HANDSHAKE_HINT`] if the server dropped the
+/// connection during the handshake.
+pub fn describe_connection_error(error: &(dyn Error + 'static)) -> String {
+    let message = error_chain_to_string(error);
+    if is_closed_during_handshake_error(error) {
+        format!("{message}. {CLOSED_DURING_HANDSHAKE_HINT}")
+    } else {
+        message
+    }
+}
+
 /// Renders an error and all of its sources on one line, separated by `: `.
 ///
 /// Messages that merely repeat (or are contained in) the previous one are
@@ -88,6 +128,34 @@ mod tests {
             error.as_ref(),
             "unsupported protocol"
         ));
+    }
+
+    #[test]
+    fn test_detects_unexpected_eof_in_any_case() {
+        let error = anyhow!("the handshake failed: unexpected EOF").context("TLS connect");
+        assert!(is_closed_during_handshake_error(error.as_ref()));
+        let error = anyhow!("error:0A000126:SSL routines::unexpected eof while reading");
+        assert!(is_closed_during_handshake_error(error.as_ref()));
+    }
+
+    #[test]
+    fn test_detects_connection_reset() {
+        let error = anyhow!("Connection reset by peer (os error 104)");
+        assert!(is_closed_during_handshake_error(error.as_ref()));
+    }
+
+    #[test]
+    fn test_describe_connection_error_appends_hint_only_when_closed() {
+        let closed = anyhow!("the handshake failed: unexpected EOF");
+        let described = describe_connection_error(closed.as_ref());
+        assert!(described.starts_with("the handshake failed: unexpected EOF. "));
+        assert!(described.ends_with(CLOSED_DURING_HANDSHAKE_HINT));
+
+        let refused = anyhow!("Connection refused (os error 111)");
+        assert_eq!(
+            describe_connection_error(refused.as_ref()),
+            "Connection refused (os error 111)"
+        );
     }
 
     #[test]

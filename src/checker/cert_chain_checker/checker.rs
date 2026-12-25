@@ -1,5 +1,5 @@
 use super::{config::CertChainConfig, fetch, report, validation};
-use crate::checker::utils::{error_chain_to_string, is_unsupported_protocol_error};
+use crate::checker::utils::{describe_connection_error, is_unsupported_protocol_error};
 use crate::types::{check_result::CheckResult, checker::Checker};
 
 pub struct CertChainChecker {
@@ -37,7 +37,7 @@ impl Checker for CertChainChecker {
                 // For other handshake failures, report as error
                 out.add_error(format!(
                     "TLS handshake failed: {}",
-                    error_chain_to_string(e.as_ref())
+                    describe_connection_error(e.as_ref())
                 ));
                 return out;
             }
@@ -52,5 +52,31 @@ impl Checker for CertChainChecker {
         validation::run_all(&certs, host, &mut out);
 
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checker::cert_chain_checker::config::CertChainConfig;
+    use crate::checker::test_server::spawn_closing_server;
+    use crate::checker::utils::CLOSED_DURING_HANDSHAKE_HINT;
+    use crate::types::checker::CheckContext;
+    use std::time::Duration;
+
+    #[test]
+    fn test_server_closing_during_handshake_is_explained() {
+        let port = spawn_closing_server();
+        let url = url::Url::parse(&format!("https://127.0.0.1:{port}/")).unwrap();
+        let checker = CertChainChecker::new(CertChainConfig::new(Duration::from_secs(5), false));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert_eq!(result.errors().len(), 1, "{:?}", result.errors());
+        assert!(
+            result.errors()[0].ends_with(CLOSED_DURING_HANDSHAKE_HINT),
+            "hint missing: {}",
+            result.errors()[0]
+        );
     }
 }
