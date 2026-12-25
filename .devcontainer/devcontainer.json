@@ -1,0 +1,6 @@
+{
+  "name": "https_inspector",
+  "build": {
+    "dockerfile": "Dockerfile"
+  }
+}
