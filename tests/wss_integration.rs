@@ -8,9 +8,9 @@ use url::Url;
 // This test reaches a public echo service. It is behind a feature flag to avoid flakiness in CI.
 #[test]
 fn wss_upgrade_public_echo() {
-    // Common public WebSocket echo endpoint
-    // Docs: https://www.piesocket.com/websocket-tester (echo.websocket.events)
-    let url = Url::parse("wss://echo.websocket.events/").unwrap();
+    // Public WebSocket echo endpoint
+    // (operated by websocket.org; echoes every message back)
+    let url = Url::parse("wss://echo.websocket.org/").unwrap();
     let cfg = WssConfig {
         timeout: Duration::from_secs(10),
         path: "/".to_string(),
