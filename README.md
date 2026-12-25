@@ -237,6 +237,7 @@ Text received from the server (e.g. certificate names) is printed with control c
 | Issue | Cause | Solution |
 |-------|-------|----------|
 | `TLS handshake failed` | Server not accepting TLS connections | Check host and port, verify firewall |
+| `unexpected EOF. The server closed the connection during the TLS handshake...` | The server, or a firewall or proxy on the way, dropped the connection mid-handshake (e.g. overload or rate limiting) | Not a problem of https_inspector; retry later or check the server and the network path |
 | `Leaf certificate does not match hostname` | Certificate SANs don't match the target | Check certificate is deployed correctly |
 | `Certificate expired` | Certificate validity period has ended | Renew certificate on server |
 | `Certificate chain is not trusted: unable to get local issuer certificate` | Server does not send the intermediate certificates | Configure the server to send the full chain |

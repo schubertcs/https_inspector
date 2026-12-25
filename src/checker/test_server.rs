@@ -116,3 +116,25 @@ pub fn respond_ok(stream: &mut SslStream<TcpStream>) {
     let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     let _ = stream.shutdown();
 }
+
+/// Starts a plain TCP server on 127.0.0.1 that reads the start of the TLS
+/// ClientHello and then closes the connection, like a server that drops
+/// connections during the handshake. Returns the port.
+pub fn spawn_closing_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            // Read the whole first TLS record (5-byte header + body). Closing
+            // with unread data would send RST instead of FIN.
+            let mut header = [0u8; 5];
+            if stream.read_exact(&mut header).is_ok() {
+                let len = u16::from_be_bytes([header[3], header[4]]) as usize;
+                let mut body = vec![0u8; len];
+                let _ = stream.read_exact(&mut body);
+            }
+            // Dropping the stream sends FIN: the client sees an unexpected EOF.
+        }
+    });
+    port
+}

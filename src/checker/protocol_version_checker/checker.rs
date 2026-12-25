@@ -1,6 +1,6 @@
 use super::config::ProtocolVersionConfig;
 use crate::checker::net;
-use crate::checker::utils::{error_chain_to_string, is_unsupported_protocol_error};
+use crate::checker::utils::{describe_connection_error, is_unsupported_protocol_error};
 use crate::types::{check_result::CheckResult, checker::Checker};
 use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
 
@@ -35,7 +35,7 @@ impl Checker for ProtocolVersionChecker {
                 } else {
                     out.add_error(format!(
                         "Failed to determine TLS protocol version: {}",
-                        error_chain_to_string(e.as_ref())
+                        describe_connection_error(e.as_ref())
                     ));
                 }
             }
@@ -124,7 +124,10 @@ fn evaluate_protocol_version(version_str: &str, out: &mut CheckResult) {
 mod tests {
     use super::*;
     use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
-    use crate::checker::test_server::{respond_ok, spawn_tls_server_with_max_version};
+    use crate::checker::test_server::{
+        respond_ok, spawn_closing_server, spawn_tls_server_with_max_version,
+    };
+    use crate::checker::utils::CLOSED_DURING_HANDSHAKE_HINT;
     use crate::types::checker::CheckContext;
     use openssl::ssl::SslVersion;
     use std::time::Duration;
@@ -233,5 +236,22 @@ mod tests {
 
         assert!(inferred.is_some());
         assert_eq!(inferred.unwrap(), "UNSUPPORTED_OLD_PROTOCOL");
+    }
+
+    #[test]
+    fn test_server_closing_during_handshake_is_explained() {
+        let port = spawn_closing_server();
+        let url = url::Url::parse(&format!("https://127.0.0.1:{port}/")).unwrap();
+        let checker =
+            ProtocolVersionChecker::new(ProtocolVersionConfig::new(Duration::from_secs(5)));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert_eq!(result.errors().len(), 1, "{:?}", result.errors());
+        assert!(
+            result.errors()[0].ends_with(CLOSED_DURING_HANDSHAKE_HINT),
+            "hint missing: {}",
+            result.errors()[0]
+        );
     }
 }
