@@ -1,0 +1,24 @@
+# Configuration for cargo-about, which generates THIRD_PARTY_LICENSES.txt
+# for the release archives:
+#
+#   cargo about generate --features vendored-openssl -o THIRD_PARTY_LICENSES.txt about.hbs
+#
+# Keep the accepted licenses in sync with [licenses] in deny.toml.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+]
+
+# The release targets (see .github/workflows/release.yml).
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+]
+
+# Build dependencies are not ignored: openssl-src builds the OpenSSL that is
+# linked into the release binaries.
+ignore-dev-dependencies = true

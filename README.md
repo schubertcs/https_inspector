@@ -21,7 +21,37 @@ A command-line tool for diagnosing and inspecting HTTPS/TLS certificates and con
 
 ## Installation
 
+### Pre-built binaries
+
+Download the archive for your platform from the [latest release](https://github.com/schubertcs/https_inspector/releases/latest):
+
+| Platform | Archive |
+|----------|---------|
+| Linux x86_64 | `https_inspector-<version>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux ARM64 | `https_inspector-<version>-aarch64-unknown-linux-musl.tar.gz` |
+| macOS (Apple Silicon) | `https_inspector-<version>-aarch64-apple-darwin.tar.gz` |
+
+The binaries contain their own statically linked OpenSSL, so no OpenSSL package is needed. The Linux binaries are fully static and run on any distribution. Each archive also contains `THIRD_PARTY_LICENSES.txt` with the licenses of the included code.
+
+Check the download, then unpack it (example for Linux x86_64 and version 0.1.0):
+
+```bash
+# Checksum (on macOS: shasum -a 256 --check --ignore-missing SHA256SUMS)
+sha256sum --check --ignore-missing SHA256SUMS
+# Build provenance: proves that the archive was built by this repository's release workflow
+gh attestation verify https_inspector-0.1.0-x86_64-unknown-linux-musl.tar.gz --repo schubertcs/https_inspector
+
+tar -xzf https_inspector-0.1.0-x86_64-unknown-linux-musl.tar.gz
+./https_inspector-0.1.0-x86_64-unknown-linux-musl/https_inspector --version
+```
+
+The macOS binary is not signed by Apple. If you downloaded it with a browser, macOS blocks it. To allow it, remove the quarantine attribute: `xattr -d com.apple.quarantine https_inspector`. Downloads with `curl` are not affected.
+
+To build the binary yourself instead, see below.
+
 ### Prerequisites
+
+To build from source you need:
 
 - Rust 1.92+ (2024 edition)
 - OpenSSL libraries (for linking)
@@ -219,6 +249,17 @@ cargo test --locked
 cargo install --locked cargo-deny   # once
 cargo deny check
 ```
+
+### Releases
+
+Releases are managed by [release-please](https://github.com/googleapis/release-please) in the [Release](.github/workflows/release.yml) workflow:
+
+1. Every push to `main` updates a release PR. The PR bumps the version according to the [Conventional Commits](https://www.conventionalcommits.org) since the last release, and adds them to `CHANGELOG.md`.
+2. Merging the release PR creates the tag and a draft GitHub Release.
+3. The workflow then builds the binaries with vendored OpenSSL and without a build cache. It uploads them to the draft release, together with `SHA256SUMS` and build provenance attestations.
+4. The draft release is checked and published by hand.
+
+Pull requests that change the release setup (the workflow, `Cargo.toml`, `Cargo.lock`, `about.toml` or `about.hbs`) run the same builds without releasing anything.
 
 ## Understanding the Output
 

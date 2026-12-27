@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-There are no releases yet. Security fixes are made on the `main` branch only, so please make sure the problem still exists on the latest `main` before reporting it.
+Only the [latest release](https://github.com/schubertcs/https_inspector/releases/latest) gets security fixes. Fixes are made on the `main` branch and published in a new release; older releases are not updated. Please make sure the problem still exists in the latest release or on the latest `main` before reporting it.
 
 ## Reporting a vulnerability
 

@@ -31,6 +31,12 @@ vendored-openssl = ["openssl/vendored"]
 # Enable live WSS integration tests that reach public endpoints
 wss_integration = []
 
+[profile.release]
+# Smaller and slightly faster release binaries, at the cost of a slower build.
+lto = true
+codegen-units = 1
+strip = true
+
 [lints.rust]
 # The crate has no unsafe code; keep it that way.
 unsafe_code = "forbid"
