@@ -1,3 +1,4 @@
+use crate::checker::net::tls_server_name;
 use crate::types::check_result::CheckResult;
 use openssl::x509::X509Ref;
 use std::net::IpAddr;
@@ -15,11 +16,7 @@ fn leaf_matches_hostname(cert: &X509Ref, hostname: &str) -> bool {
 
     // IP address targets (IPv6 hosts come bracketed from the URL) are only
     // matched against IP SANs, never against DNS SANs or the CN
-    let ip_candidate = hostname
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .unwrap_or(&hostname);
-    if let Ok(ip) = ip_candidate.parse::<IpAddr>() {
+    if let Ok(ip) = tls_server_name(&hostname).parse::<IpAddr>() {
         return ip_san_matches(cert, ip);
     }
 

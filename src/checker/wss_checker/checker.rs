@@ -209,7 +209,7 @@ fn tls_connect(
     host: &str,
     stream: DeadlineStream,
 ) -> Result<ssl::SslStream<DeadlineStream>> {
-    Ok(connector.connect(host, stream)?)
+    Ok(connector.connect(net::tls_server_name(host), stream)?)
 }
 
 fn generate_sec_key_b64() -> Result<String> {
@@ -318,7 +318,10 @@ fn validate_headers(
 mod tests {
     use super::*;
     use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
-    use crate::checker::test_server::{read_request_head, spawn_closing_server, spawn_tls_server};
+    use crate::checker::test_server::{
+        read_request_head, respond_ok, spawn_closing_server, spawn_tls_server,
+        spawn_tls_server_ipv6,
+    };
     use crate::checker::utils::CLOSED_DURING_HANDSHAKE_HINT;
     use crate::types::checker::CheckContext;
     use std::sync::{Arc, Mutex};
@@ -388,6 +391,23 @@ mod tests {
             requests[0].contains(&format!("\r\nHost: 127.0.0.1:{port}\r\n")),
             "request: {:?}",
             requests[0]
+        );
+    }
+
+    #[test]
+    fn test_tls_handshake_with_ipv6_literal_host() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["::1"], Validity::CURRENT);
+        let port = spawn_tls_server_ipv6(std::slice::from_ref(&leaf.cert), &leaf.key, respond_ok);
+        let url = url::Url::parse(&format!("wss://[::1]:{port}/")).unwrap();
+        let checker = WssChecker::new(WssConfig::new(Duration::from_secs(5), "/"));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert!(
+            result.notes().contains(&"TLS Handshake was successful"),
+            "errors: {:?}",
+            result.errors()
         );
     }
 

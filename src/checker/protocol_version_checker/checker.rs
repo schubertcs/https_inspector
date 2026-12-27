@@ -56,7 +56,7 @@ fn detect_protocol_version(
 
     let stream = net::connect(host, port, timeout)?;
 
-    let ssl_stream = connector.connect(host, stream)?;
+    let ssl_stream = connector.connect(net::tls_server_name(host), stream)?;
     let ssl_ref = ssl_stream.ssl();
 
     Ok(ssl_ref.version_str().to_string())
@@ -125,7 +125,7 @@ mod tests {
     use super::*;
     use crate::checker::cert_chain_checker::test_utils::{Validity, make_ca, make_leaf};
     use crate::checker::test_server::{
-        respond_ok, spawn_closing_server, spawn_tls_server_with_max_version,
+        respond_ok, spawn_closing_server, spawn_tls_server_ipv6, spawn_tls_server_with_max_version,
     };
     use crate::checker::utils::CLOSED_DURING_HANDSHAKE_HINT;
     use crate::types::checker::CheckContext;
@@ -154,6 +154,20 @@ mod tests {
             "got: {}",
             result.errors()[0]
         );
+    }
+
+    #[test]
+    fn test_detects_version_of_ipv6_literal_host() {
+        let ca = make_ca("Test CA");
+        let leaf = make_leaf(&ca, "localhost", &["::1"], Validity::CURRENT);
+        let port = spawn_tls_server_ipv6(std::slice::from_ref(&leaf.cert), &leaf.key, respond_ok);
+        let url = url::Url::parse(&format!("https://[::1]:{port}/")).unwrap();
+        let checker =
+            ProtocolVersionChecker::new(ProtocolVersionConfig::new(Duration::from_secs(5)));
+
+        let result = checker.check(&CheckContext { url: &url });
+
+        assert!(result.errors().is_empty(), "{:?}", result.errors());
     }
 
     #[test]
