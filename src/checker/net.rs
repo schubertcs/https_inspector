@@ -17,6 +17,17 @@ pub fn connect(host: &str, port: u16, timeout: Duration) -> anyhow::Result<Deadl
     connect_any(&addrs, deadline).with_context(|| format!("could not connect to {addr}"))
 }
 
+/// Converts a URL host string into the name to pass to OpenSSL.
+///
+/// URLs put IPv6 literals in brackets (`[::1]`). OpenSSL needs the bare address:
+/// otherwise it is treated as a DNS name, which is sent as SNI, never matches
+/// an IP SAN, and is rejected as an invalid hostname by OpenSSL 4.
+pub fn tls_server_name(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host)
+}
+
 /// Tries all addresses in order (e.g. IPv6 then IPv4) and returns the first
 /// successful connection, or the last error if none succeeds before `deadline`.
 fn connect_any(addrs: &[SocketAddr], deadline: Instant) -> anyhow::Result<DeadlineStream> {
@@ -93,6 +104,13 @@ mod tests {
 
     fn deadline_in(secs: u64) -> Instant {
         Instant::now() + Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn test_tls_server_name_strips_only_ipv6_brackets() {
+        assert_eq!(tls_server_name("[::1]"), "::1");
+        assert_eq!(tls_server_name("127.0.0.1"), "127.0.0.1");
+        assert_eq!(tls_server_name("example.com"), "example.com");
     }
 
     #[test]

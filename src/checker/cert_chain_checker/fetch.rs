@@ -12,7 +12,7 @@ pub fn fetch_cert_chain(host: &str, port: u16, timeout: Duration) -> anyhow::Res
 
     let stream = net::connect(host, port, timeout)?;
 
-    let ssl_stream = match connector.connect(host, stream) {
+    let ssl_stream = match connector.connect(net::tls_server_name(host), stream) {
         Ok(stream) => stream,
         Err(e) => {
             // If handshake fails due to unsupported protocol, this is handled by ProtocolVersionChecker
