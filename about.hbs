@@ -1,0 +1,33 @@
+Third-party licenses for HTTPS Inspector
+========================================
+
+The HTTPS Inspector release binaries contain code from the Rust crates listed
+below. They also contain:
+
+  - OpenSSL (https://www.openssl.org), Apache-2.0, compiled from source by the
+    openssl-src crate and linked statically. See the "Apache License 2.0" text
+    below.
+  - The Rust standard library, MIT OR Apache-2.0.
+  - musl libc (Linux binaries only), MIT.
+
+Overview
+--------
+{{#each overview}}
+  - {{{name}}}: {{count}}
+{{/each}}
+
+Licenses
+--------
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+Used by:
+{{#each used_by}}
+  - {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{crate.repository}}){{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}
